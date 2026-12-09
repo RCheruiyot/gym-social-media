@@ -1,0 +1,8 @@
+{
+  "name": "gym-social-media",
+  "compatibility_date": "2026-12-09",
+  "assets": {
+    "directory": "./frontend/build",
+    "not_found_handling": "single-page-application"
+  }
+}

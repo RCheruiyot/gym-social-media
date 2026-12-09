@@ -62,6 +62,28 @@ npm ci
 REACT_APP_API_BASE_URL=http://localhost:5000 npm start
 ```
 
+## Cloudflare Workers frontend deployment
+
+In the Worker's **Settings → Build**, use these settings:
+
+| Setting | Value |
+| --- | --- |
+| Root directory | Repository root (leave blank) |
+| Build command | `npm --prefix frontend ci && CI=false npm --prefix frontend run build` |
+| Deploy command | `npx wrangler deploy` |
+
+`CI=false` lets Create React App emit the production bundle when its CSS
+minifier reports warnings from Radix Themes.
+
+The Worker name in `wrangler.jsonc` must match the Worker connected to this
+repository. Wrangler serves `frontend/build` and falls back to `index.html` for
+React Router routes.
+
+Set `REACT_APP_API_BASE_URL` as a Cloudflare build variable to the public HTTPS
+base URL of your PHP backend, without the `/api` suffix. The backend and its
+PostgreSQL database require separate hosting. If the backend restricts CORS
+origins, include the deployed frontend origin in its allowlist.
+
 ## API
 
 - `GET /api/health`
