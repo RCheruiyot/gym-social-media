@@ -7,7 +7,7 @@ const RequireRole = ({ allowedRole, children }) => {
   const location = useLocation();
 
   if (!role) {
-    return <Navigate to="/" replace state={{ from: location.pathname }} />;
+    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   }
 
   if (role !== allowedRole) {

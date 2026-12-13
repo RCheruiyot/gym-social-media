@@ -1,12 +1,40 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Button, Card, Flex, Heading, RadioCards, Text, TextArea, TextField } from '@radix-ui/themes';
+import { Link, useNavigate } from 'react-router-dom';
+import { Button, Callout, Card, Flex, Heading, RadioCards, Text, TextArea, TextField } from '@radix-ui/themes';
 import { useRole } from '../auth/RoleContext';
 
-const SignupPage = () => {
+const PasswordField = ({ value, onChange, minLength }) => {
+  const [visible, setVisible] = useState(false);
+
+  return (
+    <TextField.Root
+      type={visible ? 'text' : 'password'}
+      placeholder="Password"
+      aria-label="Password"
+      required
+      minLength={minLength}
+      value={value}
+      onChange={onChange}
+    >
+      <TextField.Slot side="right">
+        <Button
+          type="button"
+          variant="ghost"
+          size="1"
+          aria-label={visible ? 'Hide password' : 'Show password'}
+          aria-pressed={visible}
+          onClick={() => setVisible((current) => !current)}
+        >
+          {visible ? 'Hide' : 'Show'}
+        </Button>
+      </TextField.Slot>
+    </TextField.Root>
+  );
+};
+
+const SignupPage = ({ mode: authMode }) => {
   const navigate = useNavigate();
   const { role, signup, login } = useRole();
-  const [authMode, setAuthMode] = useState('signup');
   const [signupChoice, setSignupChoice] = useState('client');
   const [clientName, setClientName] = useState('');
   const [clientEmail, setClientEmail] = useState('');
@@ -23,6 +51,10 @@ const SignupPage = () => {
     if (role === 'client') navigate('/client', { replace: true });
     if (role === 'trainer') navigate('/trainer', { replace: true });
   }, [role, navigate]);
+
+  useEffect(() => {
+    setStatusMessage('');
+  }, [authMode, signupChoice]);
 
   const navigateForRole = (nextRole) => {
     navigate(nextRole === 'client' ? '/client' : '/trainer');
@@ -52,7 +84,7 @@ const SignupPage = () => {
       const user = await signup(payload);
       navigateForRole(user.role);
     } catch (error) {
-      setStatusMessage(error.message);
+      setStatusMessage(error.message || 'Something went wrong. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -67,7 +99,7 @@ const SignupPage = () => {
       const user = await login({ email: loginEmail, password: loginPassword });
       navigateForRole(user.role);
     } catch (error) {
-      setStatusMessage(error.message);
+      setStatusMessage(error.message || 'Something went wrong. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -81,15 +113,19 @@ const SignupPage = () => {
       </Text>
 
       <Flex gap="2">
-        <Button variant={authMode === 'signup' ? 'solid' : 'soft'} type="button" onClick={() => setAuthMode('signup')}>
-          Sign Up
+        <Button asChild variant={authMode === 'signup' ? 'solid' : 'soft'}>
+          <Link to="/signup" aria-current={authMode === 'signup' ? 'page' : undefined}>Sign Up</Link>
         </Button>
-        <Button variant={authMode === 'login' ? 'solid' : 'soft'} type="button" onClick={() => setAuthMode('login')}>
-          Log In
+        <Button asChild variant={authMode === 'login' ? 'solid' : 'soft'}>
+          <Link to="/login" aria-current={authMode === 'login' ? 'page' : undefined}>Log In</Link>
         </Button>
       </Flex>
 
-      {statusMessage ? <Text color="red">{statusMessage}</Text> : null}
+      {statusMessage ? (
+        <Callout.Root color="red" role="alert">
+          <Callout.Text>{statusMessage}</Callout.Text>
+        </Callout.Root>
+      ) : null}
 
       {authMode === 'signup' ? (
         <>
@@ -116,9 +152,9 @@ const SignupPage = () => {
 
           {signupChoice === 'client' && (
             <form className="stack-form" onSubmit={onSignup}>
-              <TextField.Root placeholder="Name" value={clientName} onChange={(event) => setClientName(event.target.value)} />
-              <TextField.Root type="email" placeholder="Email" value={clientEmail} onChange={(event) => setClientEmail(event.target.value)} />
-              <TextField.Root type="password" placeholder="Password" value={clientPassword} onChange={(event) => setClientPassword(event.target.value)} />
+              <TextField.Root required aria-label="Name" placeholder="Name" value={clientName} onChange={(event) => setClientName(event.target.value)} />
+              <TextField.Root required aria-label="Email" type="email" placeholder="Email" value={clientEmail} onChange={(event) => setClientEmail(event.target.value)} />
+              <PasswordField minLength={8} value={clientPassword} onChange={(event) => setClientPassword(event.target.value)} />
               <TextArea placeholder="Fitness goals" rows={3} />
               <TextField.Root placeholder="Training styles (e.g. strength, HIIT)" />
               <TextField.Root placeholder="Budget (monthly)" />
@@ -139,9 +175,9 @@ const SignupPage = () => {
           )}
           {signupChoice === 'trainer' && (
             <form className="stack-form" onSubmit={onSignup}>
-              <TextField.Root placeholder="Name" value={trainerName} onChange={(event) => setTrainerName(event.target.value)} />
-              <TextField.Root type="email" placeholder="Email" value={trainerEmail} onChange={(event) => setTrainerEmail(event.target.value)} />
-              <TextField.Root type="password" placeholder="Password" value={trainerPassword} onChange={(event) => setTrainerPassword(event.target.value)} />
+              <TextField.Root required aria-label="Name" placeholder="Name" value={trainerName} onChange={(event) => setTrainerName(event.target.value)} />
+              <TextField.Root required aria-label="Email" type="email" placeholder="Email" value={trainerEmail} onChange={(event) => setTrainerEmail(event.target.value)} />
+              <PasswordField minLength={8} value={trainerPassword} onChange={(event) => setTrainerPassword(event.target.value)} />
               <TextField.Root placeholder="Certifications" />
               <TextField.Root placeholder="Experience (years)" />
               <TextField.Root placeholder="Specialties" />
@@ -173,8 +209,8 @@ const SignupPage = () => {
         </>
       ) : (
         <form className="stack-form" onSubmit={onLogin}>
-          <TextField.Root type="email" placeholder="Email" value={loginEmail} onChange={(event) => setLoginEmail(event.target.value)} />
-          <TextField.Root type="password" placeholder="Password" value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)} />
+          <TextField.Root required aria-label="Email" type="email" placeholder="Email" value={loginEmail} onChange={(event) => setLoginEmail(event.target.value)} />
+          <PasswordField value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)} />
           <Button type="submit" disabled={isSubmitting}>
             {isSubmitting ? 'Logging In...' : 'Log In'}
           </Button>

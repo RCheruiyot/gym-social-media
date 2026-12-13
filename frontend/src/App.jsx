@@ -1,9 +1,10 @@
 import React from 'react';
-import { Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import RequireRole from './auth/RequireRole';
 import { useRole } from './auth/RoleContext';
 import ClientDashboardPage from './pages/ClientDashboardPage';
 import FindTrainerPage from './pages/FindTrainerPage';
+import LandingPage from './pages/LandingPage';
 import SessionsPage from './pages/SessionsPage';
 import SignupPage from './pages/SignupPage';
 import TrainerDashboardPage from './pages/TrainerDashboardPage';
@@ -17,13 +18,17 @@ const App = () => {
   const trainerTab = new URLSearchParams(location.search).get('tab') || 'schedule';
   const isTrainerDashboardPage = location.pathname === '/trainer';
 
+  if (location.pathname === '/') {
+    return role ? <Navigate to={role === 'client' ? '/client' : '/trainer'} replace /> : <LandingPage />;
+  }
+
   return (
     <main className="app-shell">
       <header className="app-topbar">
         <Flex align="center" className="app-brand">
-          <Heading>FitMarket</Heading>
+          <Heading><Link className="brand-link" to="/">FitMarket</Link></Heading>
         </Flex>
-        <nav className="app-nav">
+        <nav className="app-nav" hidden={!role}>
           {role === 'client' ? (
             <>
               <NavLink to="/client" end className={({ isActive }) => (isActive ? 'active-link' : '')}>
@@ -71,7 +76,8 @@ const App = () => {
       </header>
 
       <Routes>
-        <Route path="/" element={<SignupPage />} />
+        <Route path="/login" element={<SignupPage mode="login" />} />
+        <Route path="/signup" element={<SignupPage mode="signup" />} />
         <Route
           path="/client"
           element={
