@@ -54,9 +54,7 @@
   gap: 16px;
 }
 
-.field-label,
-.trainer-search,
-.trainer-select {
+.field-label {
   display: grid;
   gap: 6px;
 }
@@ -103,8 +101,7 @@
   border-color: var(--accent-7);
 }
 
-.widget-grid,
-.trainer-grid {
+.widget-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 12px;
@@ -165,11 +162,7 @@
 
 .widget-detail-section,
 .sessions-hero,
-.find-trainer-hero,
-.calendar-panel-header,
-.trainer-card,
-.trainer-badge-row,
-.trainer-card-footer {
+.calendar-panel-header {
   display: grid;
   gap: 12px;
 }
@@ -178,7 +171,6 @@
   padding-top: 4px;
 }
 
-.find-trainer-subtitle,
 .sessions-subtitle {
   display: block;
   max-width: 56rem;
@@ -292,6 +284,31 @@
     justify-self: center;
   }
 
+  .app-topbar[data-role="client"] {
+    grid-template-columns: 1fr auto;
+    justify-items: stretch;
+    gap: var(--space-3);
+    margin-bottom: var(--space-4);
+  }
+
+  .app-topbar[data-role="client"] .app-brand {
+    justify-self: start;
+  }
+
+  .app-topbar[data-role="client"] .app-nav {
+    grid-area: 2 / 1 / 3 / -1;
+    padding: 4px;
+    gap: 2px;
+    font-size: var(--font-size-2);
+  }
+
+  .app-topbar[data-role="client"] .app-nav a {
+    flex: 1;
+    padding: 8px 3px;
+    text-align: center;
+    white-space: nowrap;
+  }
+
   .app-nav {
     width: 100%;
     flex-wrap: wrap;
@@ -381,4 +398,338 @@
   .landing-hero {
     grid-template-columns: 1fr;
   }
+}
+
+.client-dashboard .booking-summary {
+  padding: var(--space-4) var(--space-5);
+  background: var(--accent-2);
+  border: 1px solid var(--accent-5);
+  border-radius: var(--radius-5);
+  overflow-wrap: anywhere;
+}
+
+.booking-summary svg {
+  flex-shrink: 0;
+}
+
+.client-tabs .rt-TabsTriggerInner,
+.client-tabs .rt-TabsTriggerInnerHidden {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.client-tabs .rt-TabsTrigger[data-state="active"] {
+  color: var(--accent-11);
+  background: var(--accent-3);
+  border-radius: var(--radius-3) var(--radius-3) 0 0;
+}
+
+.dashboard-session-list {
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-session-list li {
+  border-top: 1px solid var(--gray-5);
+  padding: var(--space-3) 0;
+}
+
+.client-dashboard .dashboard-calendar-panel {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.booking-calendar {
+  padding: var(--space-2);
+}
+
+.booking-toolbar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.booking-toolbar > :last-child {
+  justify-self: end;
+}
+
+.booking-empty {
+  padding: var(--space-7) var(--space-3);
+  border-radius: var(--radius-4);
+  background: var(--gray-2);
+}
+
+/* Keep the calendar mounted so its navigation also works in empty periods. */
+.booking-grid[aria-hidden="true"] {
+  visibility: hidden;
+  height: 0;
+  overflow: hidden;
+}
+
+.booking-grid {
+  overflow-x: auto;
+  font-size: var(--font-size-2);
+}
+
+.booking-grid .fc-timeGridWeek-view {
+  min-width: 620px;
+}
+
+.booking-grid .fc .fc-timegrid-slot {
+  height: 1.65em;
+}
+
+.booking-grid .fc .fc-event {
+  cursor: pointer;
+  border-radius: var(--radius-2);
+  padding: 1px 4px;
+  color: var(--accent-12);
+  background: var(--accent-3);
+  border-color: var(--accent-7);
+}
+
+.booking-grid .fc .fc-event:hover,
+.booking-grid .fc .fc-event:focus-visible {
+  background: var(--accent-5);
+  border-color: var(--accent-9);
+}
+
+.booking-event {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--accent-12);
+}
+
+@media (max-width: 700px) {
+  .booking-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .booking-toolbar h3 {
+    order: -1;
+    width: 100%;
+  }
+
+  .booking-calendar {
+    padding: 0;
+  }
+
+  .client-tabs .rt-TabsTrigger {
+    flex: 1;
+    padding-inline: var(--space-1);
+    font-size: var(--font-size-2);
+  }
+
+  .client-tabs .rt-TabsTrigger svg {
+    display: none;
+  }
+
+  .client-dashboard .booking-summary {
+    padding: var(--space-3);
+  }
+}
+
+.find-trainer-page {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.directory-search,
+.directory-filters,
+.trainer-grid {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.directory-search {
+  grid-template-columns: minmax(0, 1fr) auto;
+  margin-bottom: var(--space-3);
+}
+
+.directory-filters {
+  grid-template-columns: repeat(5, minmax(0, 1fr)) auto;
+  align-items: center;
+}
+
+.directory-filters .rt-SelectTrigger {
+  width: 100%;
+  min-width: 0;
+}
+
+.directory-filters .rt-Button {
+  margin: 0;
+}
+
+.trainer-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.trainer-grid .trainer-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  border-radius: var(--radius-5);
+  transition: box-shadow 150ms ease;
+}
+
+.trainer-grid .trainer-card:hover,
+.trainer-grid .trainer-card:focus-within {
+  box-shadow: var(--shadow-3);
+}
+
+.trainer-identity,
+.trainer-identity > div,
+.trainer-tags .rt-Badge {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.trainer-tags:empty {
+  display: none;
+}
+
+.trainer-tags .rt-Badge {
+  white-space: normal;
+}
+
+.trainer-bio {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.trainer-profile {
+  overflow-wrap: anywhere;
+}
+
+.trainer-slots {
+  max-height: 32vh;
+  overflow-y: auto;
+  padding: var(--space-1);
+}
+
+.trainer-profile .slot-details {
+  display: block;
+}
+
+.profile-fields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+@media (max-width: 940px) {
+  .trainer-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .directory-filters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 620px) {
+  .trainer-grid,
+  .directory-search {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .directory-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+
+  .directory-search .rt-SelectTrigger {
+    flex: 1;
+  }
+}
+
+.radix-themes {
+  --cursor-button: pointer;
+  --cursor-checkbox: pointer;
+  --cursor-menu-item: pointer;
+  --cursor-radio: pointer;
+  --cursor-switch: pointer;
+}
+
+.radix-themes :is(button, a[href], [role="button"], [role="tab"], [role="radio"],
+  [role="option"], [role="combobox"], select, input[type="checkbox"], input[type="radio"],
+  label:has(input[type="checkbox"]), label:has(input[type="file"]), .fc-event):not(:disabled, [aria-disabled="true"], [data-disabled]),
+.radix-themes input[type="file"]:enabled::file-selector-button {
+  cursor: pointer;
+}
+
+.cancellation-reason {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 700px) {
+  .calendar-shell .fc .fc-header-toolbar {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-2);
+    font-size: var(--font-size-2);
+  }
+
+  .calendar-shell .fc-header-toolbar .fc-toolbar-chunk:nth-child(2) {
+    width: 100%;
+    order: -1;
+    text-align: center;
+  }
+
+  .calendar-shell .fc .fc-dayGridMonth-view {
+    font-size: var(--font-size-1);
+  }
+
+  .calendar-shell .fc-dayGridMonth-view .fc-daygrid-event {
+    margin-inline: 0;
+    padding-inline: 1px;
+    overflow: hidden;
+  }
+
+  .calendar-shell .fc-dayGridMonth-view .fc-daygrid-event-dot {
+    display: none;
+  }
+
+  .calendar-shell .fc-dayGridMonth-view .fc-daygrid-day-frame {
+    min-height: 54px;
+  }
+}
+
+.booking-grid .fc .fc-time-conflict,
+.booking-grid .fc .fc-time-conflict:is(:hover, :focus-visible) {
+  background: var(--amber-3);
+  border-color: var(--amber-8);
+}
+
+.fc-time-conflict .booking-event {
+  color: var(--amber-12);
+}
+
+.fc-time-conflict .booking-event svg {
+  vertical-align: text-bottom;
+}
+
+/* Keep the warning in view even when the trainer scrolls down a long day or week. */
+.rt-Card.calendar-shell {
+  overflow: clip;
+  min-width: 0;
+}
+
+.calendar-shell .schedule-warning {
+  position: sticky;
+  top: var(--space-2);
+  z-index: 6;
+  background: var(--red-3);
 }

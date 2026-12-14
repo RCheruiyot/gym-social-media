@@ -24,7 +24,7 @@ const App = () => {
 
   return (
     <main className="app-shell">
-      <header className="app-topbar">
+      <header className="app-topbar" data-role={role}>
         <Flex align="center" className="app-brand">
           <Heading><Link className="brand-link" to="/">FitMarket</Link></Heading>
         </Flex>

@@ -10,7 +10,7 @@ const SessionsPage = () => {
   const subtitle =
     role === 'trainer'
       ? 'Manage availability, update session details, and cancel sessions from your calendar.'
-      : 'See your booked sessions, including trainer titles and descriptions, in calendar view.';
+      : 'Select a session to view details or cancel an upcoming booking.';
 
   const todayCount = useMemo(() => {
     const now = new Date();

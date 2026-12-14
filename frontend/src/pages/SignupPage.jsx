@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Button, Callout, Card, Flex, Heading, RadioCards, Text, TextArea, TextField } from '@radix-ui/themes';
+import TrainerProfileFields, { readTrainerProfile } from '../components/TrainerProfileFields';
 import { useRole } from '../auth/RoleContext';
 
 const PasswordField = ({ value, onChange, minLength }) => {
@@ -81,6 +82,9 @@ const SignupPage = ({ mode: authMode }) => {
           };
 
     try {
+      if (signupChoice === 'trainer') {
+        payload.profile = await readTrainerProfile(event.currentTarget);
+      }
       const user = await signup(payload);
       navigateForRole(user.role);
     } catch (error) {
@@ -178,15 +182,7 @@ const SignupPage = ({ mode: authMode }) => {
               <TextField.Root required aria-label="Name" placeholder="Name" value={trainerName} onChange={(event) => setTrainerName(event.target.value)} />
               <TextField.Root required aria-label="Email" type="email" placeholder="Email" value={trainerEmail} onChange={(event) => setTrainerEmail(event.target.value)} />
               <PasswordField minLength={8} value={trainerPassword} onChange={(event) => setTrainerPassword(event.target.value)} />
-              <TextField.Root placeholder="Certifications" />
-              <TextField.Root placeholder="Experience (years)" />
-              <TextField.Root placeholder="Specialties" />
-              <TextField.Root placeholder="Pricing" />
-
-              <label className="field-label">
-                Upload profile photo
-                <input type="file" accept="image/*" />
-              </label>
+              <TrainerProfileFields />
               <label className="field-label">
                 Upload intro video
                 <input type="file" accept="video/*" />

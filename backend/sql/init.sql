@@ -37,3 +37,10 @@ CREATE TABLE IF NOT EXISTS client_sessions (
   client_id INT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE client_sessions
+ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMPTZ,
+ADD COLUMN IF NOT EXISTS cancellation_reason VARCHAR(500);
+
+ALTER TABLE trainer_sessions
+ADD COLUMN IF NOT EXISTS cancellation_reason VARCHAR(500);

@@ -75,8 +75,22 @@ function configure_cors(): void {
   }
 }
 
+function can_read_cancellations(SignupClass $auth, string $role, ?int $userId): bool {
+  $key = $_SERVER['HTTP_X_CANCELLATION_KEY'] ?? '';
+  if (!$userId || $key === '') {
+    return false;
+  }
+  header('Cache-Control: private, no-store');
+  try {
+    $auth->verifyCancellation(db(), $role, ['userId' => $userId, 'cancellationKey' => $key]);
+    return true;
+  } catch (InvalidArgumentException $err) {
+    return false;
+  }
+}
+
 configure_cors();
-header('Access-Control-Allow-Headers: Content-Type');
+header('Access-Control-Allow-Headers: Content-Type, X-Cancellation-Key');
 header('Access-Control-Allow-Methods: GET, POST, PUT, OPTIONS');
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
@@ -123,6 +137,21 @@ try {
     exit;
   }
 
+  if ($method === 'GET' && $path === '/api/trainers') {
+    send_json(200, TrainerProfiles::list(db(), isset($query['id']) ? (int)$query['id'] : null));
+    exit;
+  }
+
+  if ($method === 'PUT' && preg_match('#^/api/trainers/(\d+)$#', $path, $matches)) {
+    try {
+      TrainerProfiles::update(db(), (int)$matches[1], read_json_body());
+      send_json(200, ['ok' => true]);
+    } catch (InvalidArgumentException $err) {
+      send_json(400, ['message' => $err->getMessage()]);
+    }
+    exit;
+  }
+
   if ($method === 'GET' && $path === '/api/posts') {
     send_json(200, $postsClass->getPosts(db()));
     exit;
@@ -140,7 +169,8 @@ try {
 
   if ($method === 'GET' && $path === '/api/trainer-sessions') {
     $trainerId = isset($query['trainerId']) && $query['trainerId'] !== '' ? (int)$query['trainerId'] : null;
-    send_json(200, $schedulingClass->getTrainerSessions(db(), $trainerId));
+    $includeReasons = can_read_cancellations($signupClass, 'trainer', $trainerId);
+    send_json(200, $schedulingClass->getTrainerSessions(db(), $trainerId, $includeReasons));
     exit;
   }
 
@@ -172,8 +202,21 @@ try {
 
   if ($method === 'POST' && $trainerSessionCancelPath) {
     try {
-      $row = $schedulingClass->cancelTrainerSession(db(), (int)$trainerSessionCancelMatches[1]);
+      $body = read_json_body();
+      $trainerId = $signupClass->verifyCancellation(db(), 'trainer', $body);
+      $row = $schedulingClass->cancelTrainerSession(db(), (int)$trainerSessionCancelMatches[1], $trainerId, $body['reason'] ?? '');
       send_json(200, $row);
+    } catch (InvalidArgumentException $err) {
+      send_json(400, ['message' => $err->getMessage()]);
+    }
+    exit;
+  }
+
+  if ($method === 'POST' && preg_match('#^/api/client-sessions/(\d+)/cancel$#', $path, $matches)) {
+    try {
+      $body = read_json_body();
+      $clientId = $signupClass->verifyCancellation(db(), 'client', $body);
+      send_json(200, $schedulingClass->cancelClientBooking(db(), (int)$matches[1], $clientId, $body['reason'] ?? ''));
     } catch (InvalidArgumentException $err) {
       send_json(400, ['message' => $err->getMessage()]);
     }
@@ -188,7 +231,8 @@ try {
       exit;
     }
 
-    send_json(200, $schedulingClass->getClientSessions(db(), $clientId));
+    $includeReasons = can_read_cancellations($signupClass, 'client', $clientId);
+    send_json(200, $schedulingClass->getClientSessions(db(), $clientId, $includeReasons));
     exit;
   }
 
@@ -208,6 +252,8 @@ try {
   }
 
   send_json(404, ['message' => 'Not found']);
+} catch (ScheduleConflict $err) {
+  send_json(409, ['message' => $err->getMessage(), 'conflict' => $err->conflict]);
 } catch (Throwable $err) {
   error_log((string)$err);
   send_json(500, ['message' => 'Internal server error']);

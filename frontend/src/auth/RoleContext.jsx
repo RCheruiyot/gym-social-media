@@ -23,8 +23,8 @@ export const RoleProvider = ({ children }) => {
     setUser(nextUser);
   }, []);
 
-  const signup = useCallback(async ({ username, email, password, role }) => {
-    const nextUser = await signupUser({ username, email, password, role });
+  const signup = useCallback(async (account) => {
+    const nextUser = await signupUser(account);
     persistUser(nextUser);
     return nextUser;
   }, [persistUser]);

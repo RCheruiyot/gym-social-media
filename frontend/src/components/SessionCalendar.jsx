@@ -3,10 +3,10 @@ import FullCalendar from '@fullcalendar/react';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import interactionPlugin from '@fullcalendar/interaction';
 import timeGridPlugin from '@fullcalendar/timegrid';
-import { Badge, Button, Flex, Heading, IconButton, Text, TextArea, TextField, Dialog } from '@radix-ui/themes';
-import { Cross1Icon } from '@radix-ui/react-icons';
+import { AlertDialog, Badge, Button, Callout, Flex, Heading, IconButton, Text, TextArea, TextField, Dialog } from '@radix-ui/themes';
+import { Cross1Icon, ExclamationTriangleIcon } from '@radix-ui/react-icons';
 import {
-  cancelTrainerSession,
+  cancelSession,
   createClientSessionBooking,
   createTrainerSession,
   fetchAvailableTrainerSessions,
@@ -15,36 +15,8 @@ import {
   updateTrainerSession,
 } from '../api/trainerSessions';
 import { useRole } from '../auth/RoleContext';
-
-const clientBaseEvents = [
-  {
-    id: 'c1',
-    title: 'Upper Body Power',
-    description: 'Power-building block focused on pressing and pulling volume.',
-    start: '2026-03-23T07:00:00',
-    end: '2026-03-23T08:00:00',
-    coachLabel: 'Coach',
-    coachName: 'Maya Chen',
-    location: 'Virtual',
-    status: 'Confirmed',
-  },
-];
-
-const trainerBaseEvents = [
-  {
-    id: 't1',
-    sessionId: 1,
-    title: 'Availability Hold',
-    description: 'Open training slot for new client bookings.',
-    start: '2026-03-23T10:00:00',
-    end: '2026-03-23T10:30:00',
-    coachLabel: 'Client',
-    coachName: 'Open Slot',
-    location: 'Virtual',
-    status: 'Pending',
-    trainerId: 1,
-  },
-];
+import { conflictTime, findConflict } from '../api/scheduleConflicts';
+import BookingCalendar from './BookingCalendar';
 
 const toApiStatus = (status) => (status === 'Cancelled' ? 'cancelled' : 'active');
 
@@ -52,6 +24,9 @@ const buildSelectedEvent = (event) => ({
   id: event.id,
   sessionId: event.extendedProps.sessionId ?? event.id.replace(/^trainer-/, ''),
   trainerId: event.extendedProps.trainerId,
+  bookingId: event.extendedProps.bookingId,
+  cancellationReason: event.extendedProps.cancellationReason,
+  clientCancellations: event.extendedProps.clientCancellations,
   title: event.title,
   description: event.extendedProps.description || '',
   start: event.startStr,
@@ -66,18 +41,27 @@ const buildSelectedEvent = (event) => ({
 const SessionCalendar = ({
   role,
   variant = 'dashboard',
+  now,
+  bookings,
+  onBooked,
   headerTitle,
   headerDescription,
   showHeader = false,
   showItemCount = false,
 }) => {
-  const { userId } = useRole();
-  const seedEvents = role === 'trainer' ? trainerBaseEvents : clientBaseEvents;
-  const [events, setEvents] = useState(seedEvents);
+  const { user, userId } = useRole();
+  const [events, setEvents] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
+  const [bookingError, setBookingError] = useState('');
+  const [confirming, setConfirming] = useState(false);
+  const [cancelError, setCancelError] = useState('');
+  const [notice, setNotice] = useState('');
   const [formTitle, setFormTitle] = useState('');
   const [formDescription, setFormDescription] = useState('');
   const [formLocation, setFormLocation] = useState('');
@@ -88,12 +72,14 @@ const SessionCalendar = ({
 
     const loadEvents = () => {
       if (role === 'trainer') {
-        return fetchTrainerSessions(userId);
+        return fetchTrainerSessions(userId, user.cancellationKey);
       }
 
-      return variant === 'sessions' ? fetchClientSessions(userId) : fetchAvailableTrainerSessions();
+      return variant === 'sessions' ? fetchClientSessions(userId, user.cancellationKey) : fetchAvailableTrainerSessions();
     };
 
+    setLoading(true);
+    setLoadError(false);
     loadEvents()
       .then((rows) => {
         if (!isMounted) return;
@@ -104,13 +90,17 @@ const SessionCalendar = ({
       .catch((error) => {
         if (!isMounted) return;
         setEvents([]);
+        setLoadError(true);
         setStatusMessage(error.message);
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
       });
 
     return () => {
       isMounted = false;
     };
-  }, [role, userId, variant]);
+  }, [role, userId, user.cancellationKey, variant, retry]);
 
   useEffect(() => {
     setFormTitle(selectedEvent?.title || '');
@@ -123,23 +113,47 @@ const SessionCalendar = ({
   const canEditTrainerFields = role === 'trainer' && (isDraftSession || isEditingExisting);
   const showsClientBookingAction = role === 'client' && variant === 'dashboard';
 
+  const canCancel = selectedEvent && !isDraftSession && !isEditingExisting &&
+    selectedEvent.status !== 'Cancelled' && Date.parse(selectedEvent.start) > Date.now() &&
+    (role === 'trainer' || (variant === 'sessions' && selectedEvent.bookingId));
+  const cancelLabel = role === 'trainer' ? 'Cancel session' : 'Cancel booking';
+
   const resetFormState = () => {
     setFormTitle(selectedEvent?.title || '');
     setFormDescription(selectedEvent?.description || '');
     setFormLocation(selectedEvent?.location || '');
   };
 
+  const bookingConflict = showsClientBookingAction && selectedEvent && findConflict(bookings, selectedEvent);
   const calendarEvents = useMemo(
     () =>
-      events.map((event) => ({
-        ...event,
-        classNames: [`fc-status-${String(event.status || '').toLowerCase()}`],
-      })),
-    [events],
+      events.map((event) => {
+        const conflict = showsClientBookingAction && findConflict(bookings, event);
+        return {
+          ...event,
+          conflict,
+          ...(event.status === 'Cancelled' && { editable: false, title: `Cancelled · ${event.title}` }),
+          classNames: [conflict ? 'fc-time-conflict' : `fc-status-${event.status.toLowerCase()}`],
+        };
+      }),
+    [events, bookings, showsClientBookingAction],
   );
 
   const addDraftSession = (selection) => {
     if (role !== 'trainer') return;
+    if (selection.view.type === 'dayGridMonth' && selection.allDay) {
+      selection.view.calendar.changeView('timeGridDay', selection.start);
+      return;
+    }
+
+    setNotice('');
+    setStatusMessage('');
+    const conflict = findConflict(events, { start: selection.startStr, end: selection.endStr });
+    if (conflict) {
+      selection.view.calendar.unselect();
+      setStatusMessage(`You already have a session · ${conflictTime(conflict)}. Choose another time.`);
+      return;
+    }
 
     const draftEvent = {
       id: `draft-${selection.startStr}`,
@@ -170,6 +184,7 @@ const SessionCalendar = ({
     }
 
     if (showsClientBookingAction) {
+      if (bookingConflict || bookingError) return;
       setIsSaving(true);
       setStatusMessage('');
 
@@ -177,10 +192,18 @@ const SessionCalendar = ({
         await createClientSessionBooking({
           sessionId: selectedEvent.sessionId,
           clientId: userId,
+          slot: selectedEvent,
         });
         setEvents((currentEvents) => currentEvents.filter((event) => event.id !== selectedEvent.id));
+        onBooked();
         setIsDialogOpen(false);
       } catch (error) {
+        if (error.conflict) {
+          // Refresh both lists after another tab or client changed the schedule.
+          setBookingError(error.message);
+          onBooked();
+          setRetry((current) => current + 1);
+        }
         setStatusMessage(error.message);
       } finally {
         setIsSaving(false);
@@ -222,7 +245,7 @@ const SessionCalendar = ({
       setEvents((currentEvents) =>
         isDraftSession
           ? [...currentEvents.filter((event) => event.id !== selectedEvent.id), normalizedSavedEvent]
-          : currentEvents.map((event) => (event.id === selectedEvent.id ? normalizedSavedEvent : event)),
+          : currentEvents.map((event) => (event.id === selectedEvent.id ? { ...normalizedSavedEvent, clientCancellations: event.clientCancellations } : event)),
       );
       setSelectedEvent(normalizedSavedEvent);
       setIsEditingExisting(false);
@@ -234,26 +257,38 @@ const SessionCalendar = ({
     }
   };
 
-  const handleCancelSession = async () => {
-    if (role !== 'trainer' || !selectedEvent || isDraftSession) {
-      return;
-    }
-
+  const handleCancelSession = async (event) => {
+    event.preventDefault();
+    if (!canCancel || isSaving) return;
+    const password = event.currentTarget.elements.password?.value;
+    const reason = event.currentTarget.elements.reason.value.trim();
     setIsSaving(true);
-    setStatusMessage('');
-
+    setCancelError('');
     try {
-      const cancelledEvent = await cancelTrainerSession(Number(selectedEvent.sessionId));
-      const normalizedCancelledEvent = variant === 'sessions'
-        ? { ...cancelledEvent, trainer: cancelledEvent.coachName }
-        : cancelledEvent;
-      setEvents((currentEvents) =>
-        currentEvents.map((event) => (event.id === selectedEvent.id ? normalizedCancelledEvent : event)),
-      );
-      setSelectedEvent(normalizedCancelledEvent);
+      const result = await cancelSession({
+        user,
+        sessionId: selectedEvent.sessionId,
+        bookingId: selectedEvent.bookingId,
+        password,
+        reason,
+      });
+      if (role === 'client') {
+        setEvents((current) => current.filter((item) => item.id !== selectedEvent.id));
+        setNotice('Booking cancelled. The time is available again.');
+      } else {
+        setEvents((current) => current.map((item) =>
+          item.id === selectedEvent.id
+            ? { ...item, status: 'Cancelled', cancellationReason: result.cancellationReason }
+            : item
+        ));
+        setNotice('Session cancelled. Clients can no longer book this time.');
+      }
+      setConfirming(false);
       setIsDialogOpen(false);
     } catch (error) {
-      setStatusMessage(error.message);
+      setCancelError(error instanceof TypeError || error instanceof SyntaxError
+        ? 'Couldn’t confirm cancellation. Check your connection and try again.'
+        : error.message);
     } finally {
       setIsSaving(false);
     }
@@ -278,6 +313,13 @@ const SessionCalendar = ({
       return;
     }
 
+    setNotice('');
+    const conflict = findConflict(events, buildSelectedEvent(info.event));
+    if (conflict) {
+      info.revert();
+      setStatusMessage(`Change undone. You already have a session · ${conflictTime(conflict)}.`);
+      return;
+    }
     try {
       const updatedEvent = await updateTrainerSession({
         sessionId: Number(info.event.extendedProps.sessionId ?? info.event.id.replace(/^trainer-/, '')),
@@ -293,14 +335,32 @@ const SessionCalendar = ({
         ? { ...updatedEvent, trainer: updatedEvent.coachName }
         : updatedEvent;
       setEvents((currentEvents) =>
-        currentEvents.map((event) => (event.id === info.event.id ? normalizedUpdatedEvent : event)),
+        currentEvents.map((event) => (event.id === info.event.id ? { ...normalizedUpdatedEvent, clientCancellations: event.clientCancellations } : event)),
       );
       setSelectedEvent(normalizedUpdatedEvent);
       setStatusMessage('');
     } catch (error) {
       info.revert();
-      setStatusMessage(error.message);
+      setStatusMessage(`Change undone. ${error.message}`);
     }
+  };
+
+  const closeDetails = () => {
+    if (isSaving || confirming) return;
+    if (isDraftSession) {
+      setEvents((current) => current.filter((event) => event.id !== selectedEvent.id));
+    }
+    setStatusMessage('');
+    setIsEditingExisting(false);
+    setIsDialogOpen(false);
+  };
+
+  const openEvent = (event) => {
+    setBookingError('');
+    setNotice('');
+    setStatusMessage('');
+    setSelectedEvent(buildSelectedEvent(event));
+    setIsDialogOpen(true);
   };
 
   const dialogTitle = role === 'trainer' ? 'Schedule Details' : 'Session Details';
@@ -322,54 +382,75 @@ const SessionCalendar = ({
         </Flex>
       ) : null}
 
-      {statusMessage ? (
-        <Text color="red" size="2">
-          {statusMessage}
-        </Text>
-      ) : null}
-
-      <FullCalendar
-        plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
-        initialView="timeGridWeek"
-        headerToolbar={{
-          left: 'prev,next today',
-          center: 'title',
-          right: 'dayGridMonth,timeGridWeek,timeGridDay',
-        }}
-        height="auto"
-        events={calendarEvents}
-        selectable={role === 'trainer'}
-        editable={role === 'trainer'}
-        selectMirror={variant === 'dashboard'}
-        nowIndicator
-        select={addDraftSession}
-        eventClick={(info) => {
-          setSelectedEvent(buildSelectedEvent(info.event));
-          setIsDialogOpen(true);
-        }}
-        eventDrop={persistCalendarUpdate}
-        eventResize={persistCalendarUpdate}
-      />
+      {showsClientBookingAction ? (
+        <BookingCalendar
+          events={calendarEvents}
+          now={now}
+          loading={loading}
+          loadError={loadError}
+          onRetry={() => setRetry((current) => current + 1)}
+          onSelect={openEvent}
+        />
+      ) : (
+        <>
+          {notice && <Text as="p" role="status" color="green" mb="3">{notice}</Text>}
+          {statusMessage && !isDialogOpen && (
+            <Callout.Root role="alert" color="red" mb="3" className="schedule-warning">
+              <Callout.Icon><ExclamationTriangleIcon /></Callout.Icon>
+              <Flex align="center" justify="between" gap="3">
+                <Callout.Text>{statusMessage}</Callout.Text>
+                <IconButton aria-label="Dismiss warning" variant="ghost" color="red" onClick={() => setStatusMessage('')}>
+                  <Cross1Icon />
+                </IconButton>
+              </Flex>
+            </Callout.Root>
+          )}
+          <FullCalendar
+            plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
+            initialView="dayGridMonth"
+            headerToolbar={{
+              left: 'prev,next today',
+              center: 'title',
+              right: 'dayGridMonth,timeGridWeek,timeGridDay',
+            }}
+            height="auto"
+            events={calendarEvents}
+            selectable={role === 'trainer'}
+            editable={role === 'trainer'}
+            selectMirror={variant === 'dashboard'}
+            nowIndicator
+            select={addDraftSession}
+            eventClick={({ event }) => openEvent(event)}
+            eventDrop={persistCalendarUpdate}
+            eventResize={persistCalendarUpdate}
+          />
+        </>
+      )}
 
       <Dialog.Root
         open={isDialogOpen}
-        onOpenChange={(open) => {
-          setIsDialogOpen(open);
-          if (!open) {
-            setIsEditingExisting(false);
-          }
-        }}
+        onOpenChange={(open) => { if (!open) closeDetails(); }}
       >
         <Dialog.Content className="dialog-content">
           <Flex direction="column" gap="4">
             <div>
               <Flex justify="between" align="center">
-                <Heading size="5">{dialogTitle}</Heading>
-                <IconButton variant="ghost" color="gray" onClick={() => { setIsDialogOpen(false); }}>
+                <Dialog.Title mb="0">{dialogTitle}</Dialog.Title>
+                <IconButton aria-label="Close" disabled={isSaving} variant="ghost" color="gray" onClick={closeDetails}>
                   <Cross1Icon />
                 </IconButton>
               </Flex>
-              <Text color="gray">{dialogDescription}</Text>
+              <Dialog.Description color="gray">{dialogDescription}</Dialog.Description>
+              {(bookingConflict || bookingError || statusMessage) && (
+                <Callout.Root role="alert" color="red" mt="3">
+                  <Callout.Icon><ExclamationTriangleIcon /></Callout.Icon>
+                  <Callout.Text>
+                    {bookingConflict
+                      ? `You already have a booking · ${conflictTime(bookingConflict)}. Choose another time.`
+                      : bookingError || statusMessage}
+                  </Callout.Text>
+                </Callout.Root>
+              )}
             </div>
 
             {selectedEvent ? (
@@ -409,6 +490,20 @@ const SessionCalendar = ({
                   selectedEvent.description ? <Text color="gray">{selectedEvent.description}</Text> : null
                 )}
 
+                {selectedEvent.cancellationReason && (
+                  <div>
+                    <Text as="p" size="2" weight="medium">
+                      {role === 'trainer' ? 'Your cancellation reason' : 'Reason from your trainer'}
+                    </Text>
+                    <Text as="p" className="cancellation-reason">{selectedEvent.cancellationReason}</Text>
+                  </div>
+                )}
+                {selectedEvent.clientCancellations?.map(({ client, reason }, index) => (
+                  <div key={index}>
+                    <Text as="p" size="2" weight="medium">Booking cancelled by {client || 'a client'}</Text>
+                    <Text as="p" className="cancellation-reason">{reason}</Text>
+                  </div>
+                ))}
                 <div className="session-meta-row">
                   <Text color="gray">{variant === 'sessions' ? 'Coach' : selectedEvent.coachLabel}</Text>
                   <Text>{variant === 'sessions' ? selectedEvent.trainer : selectedEvent.coachName}</Text>
@@ -436,13 +531,53 @@ const SessionCalendar = ({
                   </div>
                 ) : null}
                 <Flex justify="between" gap="3" wrap="wrap">
-                  {role === 'trainer' && !isDraftSession && selectedEvent.status !== 'Cancelled' ? (
-                    <Button variant="soft" color="red" disabled={isSaving} onClick={handleCancelSession}>
-                      {isSaving ? 'Cancelling...' : 'Cancel Session'}
-                    </Button>
-                  ) : null}
+                  {canCancel && (
+                    <AlertDialog.Root open={confirming} onOpenChange={(open) => {
+                      if (isSaving) return;
+                      setCancelError('');
+                      setConfirming(open);
+                    }}>
+                      <AlertDialog.Trigger>
+                        <Button variant="soft" color="red" disabled={isSaving}>{cancelLabel}</Button>
+                      </AlertDialog.Trigger>
+                      <AlertDialog.Content maxWidth="430px">
+                        <AlertDialog.Title>{cancelLabel}?</AlertDialog.Title>
+                        <AlertDialog.Description>
+                          {selectedEvent.title} · {new Date(selectedEvent.start).toLocaleString()}
+                        </AlertDialog.Description>
+                        <Text as="p" color="gray" size="2" mt="2">
+                          {role === 'client'
+                            ? 'This removes your booking and lets another client reserve this time.'
+                            : 'This closes the time slot and cancels any client booking for it.'}
+                        </Text>
+                        <form onSubmit={handleCancelSession}>
+                          <Text as="label" htmlFor="cancel-reason" size="2" weight="medium" display="block" mt="3">
+                            Reason for cancellation (optional)
+                          </Text>
+                          <TextArea id="cancel-reason" name="reason" rows={3} maxLength={500} mt="1"
+                            disabled={isSaving} aria-describedby="cancel-reason-help" />
+                          <Text as="p" id="cancel-reason-help" color="gray" size="1" mt="1">
+                            {role === 'client' ? 'Shared with your trainer.' : 'Shared with the booked client.'} Up to 500 characters.
+                          </Text>
+                          {!user.cancellationKey && (
+                            <TextField.Root mt="3" name="password" type="password" required autoComplete="current-password"
+                              aria-label="Current password" placeholder="Enter your password to confirm" />
+                          )}
+                          {cancelError && <Text as="p" size="2" mt="3" color="red" role="alert">{cancelError}</Text>}
+                          <Flex justify="end" gap="3" mt="4" wrap="wrap">
+                            <AlertDialog.Cancel>
+                              <Button type="button" variant="soft" color="gray" disabled={isSaving}>
+                                {role === 'client' ? 'Keep booking' : 'Keep session'}
+                              </Button>
+                            </AlertDialog.Cancel>
+                            <Button type="submit" color="red" loading={isSaving}>Confirm cancellation</Button>
+                          </Flex>
+                        </form>
+                      </AlertDialog.Content>
+                    </AlertDialog.Root>
+                  )}
                   <Flex gap="2" wrap="wrap">
-                    {role === 'trainer' && !isDraftSession && !isEditingExisting ? (
+                    {role === 'trainer' && !isDraftSession && !isEditingExisting && selectedEvent.status !== 'Cancelled' ? (
                       <Button size="1" variant="soft" onClick={handleStartEditing}>
                         Edit Details
                       </Button>
@@ -453,7 +588,7 @@ const SessionCalendar = ({
                       </Button>
                     ) : null}
                     {showsClientBookingAction ? (
-                      <Button variant="soft" disabled={isSaving} onClick={handleSave}>
+                      <Button variant="soft" disabled={isSaving || Boolean(bookingConflict || bookingError)} onClick={handleSave}>
                         {isSaving ? 'Booking...' : 'Book Session'}
                       </Button>
                     ) : null}

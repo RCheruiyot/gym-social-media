@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Card, Heading, Text } from '@radix-ui/themes';
 import DashboardCalendarPanel from '../components/DashboardCalendarPanel';
+import TrainerProfileEditor from '../components/TrainerProfileEditor';
+
 const TrainerDashboardPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const [activeWidget, setActiveWidgetState] = useState(searchParams.get('tab') || 'schedule');
@@ -35,15 +37,7 @@ const TrainerDashboardPage = () => {
         </Text>
       </Card>
     ),
-    profile: (
-      <Card className="widget-detail-card">
-        <Heading size="5">Trainer Profile</Heading>
-        <Text color="gray">
-          This panel is the natural place for your bio, specialties, media, and pricing controls. It is ready
-          for profile editing once you connect the form and backend data.
-        </Text>
-      </Card>
-    ),
+    profile: <TrainerProfileEditor />,
   };
 
   return (

@@ -1,6 +1,9 @@
 const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || 'http://localhost:5000';
 
 const validationMessages = {
+  'Choose a different profile photo.': 'Choose a different JPEG, PNG or WebP photo and try again.',
+  'Enter a valid price per session.': 'Enter the session price in dollars with up to two decimal places.',
+  'Enter your experience in whole years.': 'Enter your experience in whole years.',
   'username, email, password, and role are required': 'Enter your name, email, and password, then choose Client or Trainer.',
   'email and password are required': 'Enter your email and password to log in.',
   'email must be valid': 'Enter a valid email address, such as name@example.com.',
@@ -49,8 +52,8 @@ const postJson = async (path, body) => {
   return payload;
 };
 
-export const signupUser = async ({ username, email, password, role }) =>
-  postJson('/api/auth/signup', { username, email, password, role });
+export const signupUser = async ({ username, email, password, role, profile }) =>
+  postJson('/api/auth/signup', { username, email, password, role, profile });
 
 export const loginUser = async ({ email, password }) =>
   postJson('/api/auth/login', { email, password });

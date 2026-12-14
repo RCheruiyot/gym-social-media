@@ -2,8 +2,30 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/trainerProfiles.php';
+
 final class SignupClass
 {
+  private function cancellationKey(int $userId, string $role, string $passwordHash): string
+  {
+    return hash_hmac('sha256', "cancel:{$role}:{$userId}", $passwordHash);
+  }
+
+  public function verifyCancellation(PDO $pdo, string $role, array $body): int
+  {
+    $userId = (int)($body['userId'] ?? 0);
+    $stmt = $pdo->prepare('SELECT password_hash FROM users WHERE id = :id AND role = :role');
+    $stmt->execute([':id' => $userId, ':role' => $role]);
+    $hash = $stmt->fetchColumn();
+    if (!$hash || !hash_equals($this->cancellationKey($userId, $role, $hash), (string)($body['cancellationKey'] ?? ''))) {
+      // Accounts already signed in when this feature shipped have no cancellation key.
+      if (!$hash || !password_verify((string)($body['password'] ?? ''), $hash)) {
+        throw new InvalidArgumentException('Check your password or log in again to confirm cancellation.');
+      }
+    }
+    return $userId;
+  }
+
   public function signup(PDO $pdo, array $body): array
   {
     $username = isset($body['username']) ? trim((string)$body['username']) : '';
@@ -38,20 +60,36 @@ final class SignupClass
 
     $passwordHash = password_hash($password, PASSWORD_DEFAULT);
 
-    $stmt = $pdo->prepare(
-      'INSERT INTO users (username, email, password_hash, role)
-       VALUES (:username, :email, :password_hash, :role)
-       RETURNING id, username, email, role, created_at AS "createdAt"'
-    );
-    $stmt->execute([
-      ':username' => $username,
-      ':email' => $email,
-      ':password_hash' => $passwordHash,
-      ':role' => $role,
-    ]);
+    if ($role === 'trainer') {
+      TrainerProfiles::ensureSchema($pdo);
+    }
 
-    $row = $stmt->fetch();
-    return is_array($row) ? $row : [];
+    $pdo->beginTransaction();
+    try {
+      $stmt = $pdo->prepare(
+        'INSERT INTO users (username, email, password_hash, role)
+         VALUES (:username, :email, :password_hash, :role)
+         RETURNING id, username, email, role, created_at AS "createdAt"'
+      );
+      $stmt->execute([
+        ':username' => $username,
+        ':email' => $email,
+        ':password_hash' => $passwordHash,
+        ':role' => $role,
+      ]);
+
+      $row = $stmt->fetch();
+      $stmt->closeCursor();
+      if ($role === 'trainer') {
+        TrainerProfiles::save($pdo, (int)$row['id'], $body['profile'] ?? []);
+      }
+      $row['cancellationKey'] = $this->cancellationKey((int)$row['id'], $role, $passwordHash);
+      $pdo->commit();
+      return $row;
+    } catch (Throwable $error) {
+      $pdo->rollBack();
+      throw $error;
+    }
   }
 
   public function login(PDO $pdo, array $body): array
@@ -82,6 +120,7 @@ final class SignupClass
       'email' => $row['email'],
       'role' => $row['role'],
       'createdAt' => $row['createdAt'],
+      'cancellationKey' => $this->cancellationKey((int)$row['id'], $row['role'], $row['password_hash']),
     ];
   }
 }

@@ -1,3 +1,5 @@
+import { scheduleError } from './scheduleConflicts';
+
 const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || 'http://localhost:5000';
 
 const toIsoStringFromUnix = (value) => new Date(Number(value) * 1000).toISOString();
@@ -14,6 +16,7 @@ const requireId = (value, label) => {
 
 export const normalizeTrainerSession = (session) => ({
   id: `trainer-${session.id}`,
+  clientCancellations: session.clientCancellations,
   sessionId: session.id,
   title: session.title || 'Availability Hold',
   description: session.description || '',
@@ -21,8 +24,9 @@ export const normalizeTrainerSession = (session) => ({
   end: toIsoStringFromUnix(session.endTime),
   trainerId: session.trainerId,
   coachLabel: 'Trainer',
-  coachName: `Trainer #${session.trainerId}`,
+  coachName: session.trainerName || `Trainer #${session.trainerId}`,
   location: session.location || '',
+  cancellationReason: session.cancellationReason,
   status: session.status === 'cancelled' ? 'Cancelled' : 'Confirmed',
 });
 
@@ -35,7 +39,7 @@ export const normalizeAvailableTrainerSession = (session) => ({
   end: toIsoStringFromUnix(session.endTime),
   trainerId: session.trainerId,
   coachLabel: 'Trainer',
-  coachName: `Trainer #${session.trainerId}`,
+  coachName: session.trainerName || `Trainer #${session.trainerId}`,
   location: session.location || '',
   status: 'Available',
 });
@@ -50,14 +54,19 @@ export const normalizeClientSession = (session) => ({
   end: toIsoStringFromUnix(session.endTime),
   trainerId: session.trainerId,
   coachLabel: 'Trainer',
-  coachName: `Trainer #${session.trainerId}`,
+  coachName: session.trainerName || `Trainer #${session.trainerId}`,
   location: session.location || '',
+  cancellationReason: session.cancellationReason,
   status: session.status === 'cancelled' ? 'Cancelled' : 'Confirmed',
 });
 
-export const fetchTrainerSessions = async (trainerId) => {
+const calendarHeaders = (key) => key ? { 'X-Cancellation-Key': key } : {};
+
+export const fetchTrainerSessions = async (trainerId, cancellationKey) => {
   const normalizedTrainerId = requireId(trainerId, 'trainerId');
-  const response = await fetch(`${API_BASE_URL}/api/trainer-sessions?trainerId=${normalizedTrainerId}`);
+  const response = await fetch(`${API_BASE_URL}/api/trainer-sessions?trainerId=${normalizedTrainerId}`, {
+    headers: calendarHeaders(cancellationKey),
+  });
   if (!response.ok) {
     throw new Error('Unable to load trainer sessions');
   }
@@ -77,9 +86,11 @@ export const fetchAvailableTrainerSessions = async (trainerId) => {
   return Array.isArray(rows) ? rows.map(normalizeAvailableTrainerSession) : [];
 };
 
-export const fetchClientSessions = async (clientId) => {
+export const fetchClientSessions = async (clientId, cancellationKey) => {
   const normalizedClientId = requireId(clientId, 'clientId');
-  const response = await fetch(`${API_BASE_URL}/api/client-sessions?clientId=${normalizedClientId}`);
+  const response = await fetch(`${API_BASE_URL}/api/client-sessions?clientId=${normalizedClientId}`, {
+    headers: calendarHeaders(cancellationKey),
+  });
   if (!response.ok) {
     throw new Error('Unable to load booked sessions');
   }
@@ -114,7 +125,7 @@ export const createTrainerSession = async ({
 
   const body = await response.json();
   if (!response.ok) {
-    throw new Error(body.message || 'Unable to create trainer session');
+    throw scheduleError(body, 'Unable to create trainer session');
   }
 
   return normalizeTrainerSession(body);
@@ -148,26 +159,30 @@ export const updateTrainerSession = async ({
 
   const body = await response.json();
   if (!response.ok) {
-    throw new Error(body.message || 'Unable to update trainer session');
+    throw scheduleError(body, 'Unable to update trainer session');
   }
 
   return normalizeTrainerSession(body);
 };
 
-export const cancelTrainerSession = async (sessionId) => {
-  const response = await fetch(`${API_BASE_URL}/api/trainer-sessions/${sessionId}/cancel`, {
+export const cancelSession = async ({ user, sessionId, bookingId, password, reason }) => {
+  const isClient = user.role === 'client';
+  const resource = isClient ? 'client-sessions' : 'trainer-sessions';
+  const id = requireId(isClient ? bookingId : sessionId, 'Session ID');
+  const response = await fetch(`${API_BASE_URL}/api/${resource}/${id}/cancel`, {
     method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ userId: user.id, cancellationKey: user.cancellationKey, password, reason }),
   });
 
   const body = await response.json();
   if (!response.ok) {
-    throw new Error(body.message || 'Unable to cancel trainer session');
+    throw new Error(body.message || 'Unable to cancel. Please try again.');
   }
-
-  return normalizeTrainerSession(body);
+  return body;
 };
 
-export const createClientSessionBooking = async ({ sessionId, clientId }) => {
+export const createClientSessionBooking = async ({ sessionId, clientId, slot }) => {
   const response = await fetch(`${API_BASE_URL}/api/client-sessions`, {
     method: 'POST',
     headers: {
@@ -176,12 +191,17 @@ export const createClientSessionBooking = async ({ sessionId, clientId }) => {
     body: JSON.stringify({
       sessionId,
       clientId: requireId(clientId, 'clientId'),
+      ...(slot && {
+        trainerId: slot.trainerId,
+        startTime: toUnixSeconds(slot.start),
+        endTime: toUnixSeconds(slot.end),
+      }),
     }),
   });
 
   const body = await response.json();
   if (!response.ok) {
-    throw new Error(body.message || 'Unable to book trainer session');
+    throw scheduleError(body, 'Unable to book trainer session');
   }
 
   return normalizeClientSession(body);
