@@ -12,14 +12,14 @@ import './styles.css';
 import { Button, Flex, Heading, Text } from '@radix-ui/themes';
 
 const App = () => {
-  const { role, clearRole } = useRole();
+  const { role, clearRole, isDemo, startDemo, switchDemoRole } = useRole();
   const location = useLocation();
   const navigate = useNavigate();
   const trainerTab = new URLSearchParams(location.search).get('tab') || 'schedule';
   const isTrainerDashboardPage = location.pathname === '/trainer';
 
   if (location.pathname === '/') {
-    return role ? <Navigate to={role === 'client' ? '/client' : '/trainer'} replace /> : <LandingPage />;
+    return role ? <Navigate to={role === 'client' ? '/client' : '/trainer'} replace /> : <LandingPage startDemo={startDemo} />;
   }
 
   return (
@@ -69,11 +69,22 @@ const App = () => {
                 navigate('/');
               }}
             >
-              Log out
+              {isDemo ? 'Exit demo' : 'Log out'}
             </Button>
           ) : null}
         </div>
       </header>
+
+      {isDemo && (
+        <Flex align="center" justify="between" gap="3" wrap="wrap" mb="4" className="demo-banner">
+          <Text size="2">
+            <strong>{role === 'client' ? 'Client' : 'Trainer'} demo</strong> · Sample data resets when you exit.
+          </Text>
+          <Button type="button" size="2" variant="outline" onClick={switchDemoRole}>
+            Switch to {role === 'client' ? 'trainer' : 'client'}
+          </Button>
+        </Flex>
+      )}
 
       <Routes>
         <Route path="/login" element={<SignupPage mode="login" />} />

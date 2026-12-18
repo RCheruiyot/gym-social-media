@@ -2,6 +2,12 @@
 
 FitMarket is a small marketplace app for clients and trainers. It provides account signup/login, trainer availability, client session booking, and a basic social-post API.
 
+## Try the demo
+
+Choose **Try demo** on the landing or login page to explore as a client without creating an account. Book a session with Maya Chen, then choose **Switch to trainer** to manage her schedule or edit her profile. **Switch to client** takes you back to the client dashboard.
+
+The demo uses sample data in the current browser tab and works without the backend. Changes survive a refresh when session storage is available. **Exit demo** clears the sample data and leaves real accounts and bookings untouched.
+
 ## Stack
 
 - Frontend: React 18 (Create React App)
@@ -17,7 +23,11 @@ Docker Compose is the supported development environment. From the repository roo
 docker compose up --build
 ```
 
-Open the app at <http://localhost:3000>. The API health endpoint is available at <http://localhost:5000/api/health>.
+For local Docker, open <http://localhost:3600>. Docker maps port 3600 to React's port 3000 inside the container.
+
+In GitHub Codespaces, open the **Ports** tab and choose **Open in Browser** for port **3600**. If the port is missing, select **Forward a Port** and enter `3600`. Keep the port private. To use `localhost:3600` in a desktop browser, check that the forwarded address in desktop VS Code uses local port 3600.
+
+The frontend proxies `/api` to the PHP service over the Compose network. Only the frontend port needs forwarding. Open `/api/health` on the same address to check the connection.
 
 To use different host ports:
 
@@ -25,7 +35,7 @@ To use different host ports:
 FRONTEND_PORT=3001 BACKEND_PORT=5001 DB_PORT=5433 docker compose up --build
 ```
 
-The frontend calls the backend at `http://localhost:<BACKEND_PORT>`, so no additional frontend configuration is required for this Compose setup.
+The API is also available directly at `http://localhost:<BACKEND_PORT>` for local testing. The default backend port is 5000.
 
 Stop the services with:
 
@@ -47,7 +57,7 @@ Start Postgres with Docker:
 docker compose up -d db
 ```
 
-The backend requires PHP 8.3+ with the `pdo_pgsql` extension enabled. Start it from the repository root:
+The backend requires PHP 8.3+ with the `pdo_pgsql` and `mbstring` extensions enabled. Start it from the repository root:
 
 ```bash
 DATABASE_URL=postgresql://postgres:postgres@localhost:5432/gym_social \
@@ -84,6 +94,12 @@ base URL of your PHP backend, without the `/api` suffix. The backend and its
 PostgreSQL database require separate hosting. If the backend restricts CORS
 origins, include the deployed frontend origin in its allowlist.
 
+## Room and equipment reservations
+
+Each active training slot reserves its physical location and equipment for the full time range. Use consistent names across trainers and include the gym name to distinguish separate facilities. For example, enter `West Gym Studio A` for the room and `West Gym Rack 1, West Gym Bike 2` for equipment. Matching ignores capitalization and extra spaces. Leave the location blank or use `Video call` when no room is needed.
+
+Back-to-back sessions can use the same resources. Cancelling a client booking reopens the trainer's slot and keeps its reservations. Changing the resources or cancelling the trainer's slot releases them.
+
 ## API
 
 - `GET /api/health`
@@ -103,9 +119,10 @@ For a fresh database volume, schema initialization runs automatically from `back
 php -l backend/public/index.php
 php -l backend/src/postsClass.php
 php -l backend/src/schedulingClass.php
+docker compose exec backend php tests/schedulingConflicts.php
 php -l backend/src/signupClass.php
 
 cd frontend && npm ci && npm run build
 ```
 
-There are currently no automated application tests.
+Run the demo tests from the repository root with `CI=true npm --prefix frontend test -- --runInBand`.

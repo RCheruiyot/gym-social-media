@@ -5,15 +5,6 @@ import interactionPlugin from '@fullcalendar/interaction';
 import timeGridPlugin from '@fullcalendar/timegrid';
 import { AlertDialog, Badge, Button, Callout, Flex, Heading, IconButton, Text, TextArea, TextField, Dialog } from '@radix-ui/themes';
 import { Cross1Icon, ExclamationTriangleIcon } from '@radix-ui/react-icons';
-import {
-  cancelSession,
-  createClientSessionBooking,
-  createTrainerSession,
-  fetchAvailableTrainerSessions,
-  fetchClientSessions,
-  fetchTrainerSessions,
-  updateTrainerSession,
-} from '../api/trainerSessions';
 import { useRole } from '../auth/RoleContext';
 import { conflictTime, findConflict } from '../api/scheduleConflicts';
 import BookingCalendar from './BookingCalendar';
@@ -35,6 +26,7 @@ const buildSelectedEvent = (event) => ({
   coachName: event.extendedProps.coachName,
   trainer: event.extendedProps.trainer || event.extendedProps.coachName,
   location: event.extendedProps.location,
+  equipment: event.extendedProps.equipment,
   status: event.extendedProps.status,
 });
 
@@ -49,7 +41,7 @@ const SessionCalendar = ({
   showHeader = false,
   showItemCount = false,
 }) => {
-  const { user, userId } = useRole();
+  const { user, userId, api, isDemo } = useRole();
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -65,6 +57,7 @@ const SessionCalendar = ({
   const [formTitle, setFormTitle] = useState('');
   const [formDescription, setFormDescription] = useState('');
   const [formLocation, setFormLocation] = useState('');
+  const [formEquipment, setFormEquipment] = useState('');
   const [isEditingExisting, setIsEditingExisting] = useState(false);
 
   useEffect(() => {
@@ -72,10 +65,10 @@ const SessionCalendar = ({
 
     const loadEvents = () => {
       if (role === 'trainer') {
-        return fetchTrainerSessions(userId, user.cancellationKey);
+        return api.fetchTrainerSessions(userId, user.cancellationKey);
       }
 
-      return variant === 'sessions' ? fetchClientSessions(userId, user.cancellationKey) : fetchAvailableTrainerSessions();
+      return variant === 'sessions' ? api.fetchClientSessions(userId, user.cancellationKey) : api.fetchAvailableTrainerSessions();
     };
 
     setLoading(true);
@@ -100,12 +93,13 @@ const SessionCalendar = ({
     return () => {
       isMounted = false;
     };
-  }, [role, userId, user.cancellationKey, variant, retry]);
+  }, [api, role, userId, user.cancellationKey, variant, retry]);
 
   useEffect(() => {
     setFormTitle(selectedEvent?.title || '');
     setFormDescription(selectedEvent?.description || '');
     setFormLocation(selectedEvent?.location || '');
+    setFormEquipment(selectedEvent?.equipment || '');
     setIsEditingExisting(Boolean(selectedEvent?.id?.startsWith('draft-')));
   }, [selectedEvent]);
 
@@ -122,6 +116,7 @@ const SessionCalendar = ({
     setFormTitle(selectedEvent?.title || '');
     setFormDescription(selectedEvent?.description || '');
     setFormLocation(selectedEvent?.location || '');
+    setFormEquipment(selectedEvent?.equipment || '');
   };
 
   const bookingConflict = showsClientBookingAction && selectedEvent && findConflict(bookings, selectedEvent);
@@ -189,7 +184,7 @@ const SessionCalendar = ({
       setStatusMessage('');
 
       try {
-        await createClientSessionBooking({
+        await api.createClientSessionBooking({
           sessionId: selectedEvent.sessionId,
           clientId: userId,
           slot: selectedEvent,
@@ -221,15 +216,16 @@ const SessionCalendar = ({
 
     try {
       const savedEvent = isDraftSession
-        ? await createTrainerSession({
+        ? await api.createTrainerSession({
             start: selectedEvent.start,
             end: selectedEvent.end,
             trainerId: selectedEvent.trainerId || userId,
             title: formTitle,
             description: formDescription,
             location: formLocation,
+            equipment: formEquipment,
           })
-        : await updateTrainerSession({
+        : await api.updateTrainerSession({
             sessionId: Number(selectedEvent.sessionId),
             start: selectedEvent.start,
             end: selectedEvent.end,
@@ -237,6 +233,7 @@ const SessionCalendar = ({
             title: formTitle,
             description: formDescription,
             location: formLocation,
+            equipment: formEquipment,
             status: toApiStatus(selectedEvent.status),
           });
 
@@ -265,7 +262,7 @@ const SessionCalendar = ({
     setIsSaving(true);
     setCancelError('');
     try {
-      const result = await cancelSession({
+      const result = await api.cancelSession({
         user,
         sessionId: selectedEvent.sessionId,
         bookingId: selectedEvent.bookingId,
@@ -300,6 +297,7 @@ const SessionCalendar = ({
   };
 
   const handleCancelEditing = () => {
+    setStatusMessage('');
     resetFormState();
     setIsEditingExisting(false);
   };
@@ -321,7 +319,7 @@ const SessionCalendar = ({
       return;
     }
     try {
-      const updatedEvent = await updateTrainerSession({
+      const updatedEvent = await api.updateTrainerSession({
         sessionId: Number(info.event.extendedProps.sessionId ?? info.event.id.replace(/^trainer-/, '')),
         start: info.event.startStr,
         end: info.event.endStr || info.event.startStr,
@@ -329,6 +327,7 @@ const SessionCalendar = ({
         title: info.event.title,
         description: info.event.extendedProps.description || '',
         location: info.event.extendedProps.location || '',
+        equipment: info.event.extendedProps.equipment || '',
         status: toApiStatus(info.event.extendedProps.status),
       });
       const normalizedUpdatedEvent = variant === 'sessions'
@@ -365,7 +364,7 @@ const SessionCalendar = ({
 
   const dialogTitle = role === 'trainer' ? 'Schedule Details' : 'Session Details';
   const dialogDescription = role === 'trainer'
-    ? 'Set the session title, add a description, save updates, or cancel the slot.'
+    ? 'Manage this time slot, its location, and any shared equipment.'
     : variant === 'dashboard'
       ? 'Review the trainer session details before you book it.'
       : 'Review your booked session details.';
@@ -480,10 +479,26 @@ const SessionCalendar = ({
                       <TextArea value={formDescription} onChange={(event) => setFormDescription(event.target.value)} />
                     </div>
                     <div>
-                      <Text size="2" color="gray">
-                        Location
+                      <Text as="label" htmlFor="session-location" size="2" color="gray">Location or room</Text>
+                      <TextField.Root id="session-location" value={formLocation} placeholder="West Gym · Studio A"
+                        aria-describedby="location-help" onChange={(event) => {
+                          setFormLocation(event.target.value);
+                          setStatusMessage('');
+                        }} />
+                      <Text as="p" id="location-help" color="gray" size="1" mt="1">
+                        Use the same gym and room name as other trainers. For online sessions, enter “Video call”.
                       </Text>
-                      <TextField.Root value={formLocation} onChange={(event) => setFormLocation(event.target.value)} />
+                    </div>
+                    <div>
+                      <Text as="label" htmlFor="session-equipment" size="2" color="gray">Equipment (optional)</Text>
+                      <TextField.Root id="session-equipment" value={formEquipment} placeholder="West Gym rack 1, West Gym bike 2"
+                        maxLength={500} aria-describedby="equipment-help" onChange={(event) => {
+                          setFormEquipment(event.target.value);
+                          setStatusMessage('');
+                        }} />
+                      <Text as="p" id="equipment-help" color="gray" size="1" mt="1">
+                        Separate items with commas. The room and each named item are reserved for the full slot, even before a client books.
+                      </Text>
                     </div>
                   </Flex>
                 ) : (
@@ -508,13 +523,19 @@ const SessionCalendar = ({
                   <Text color="gray">{variant === 'sessions' ? 'Coach' : selectedEvent.coachLabel}</Text>
                   <Text>{variant === 'sessions' ? selectedEvent.trainer : selectedEvent.coachName}</Text>
                 </div>
-                {role !== 'trainer' && selectedEvent.location ? (
+                {!canEditTrainerFields && selectedEvent.location ? (
                   <div className="session-meta-row">
                     <Text color="gray">Location</Text>
                     <Text>{selectedEvent.location}</Text>
                   </div>
                 ) : null}
-                {role !== 'trainer' ? (
+                {!canEditTrainerFields && selectedEvent.equipment && (
+                  <div className="session-meta-row">
+                    <Text color="gray">Equipment</Text>
+                    <Text>{selectedEvent.equipment}</Text>
+                  </div>
+                )}
+                {role !== 'trainer' || isDemo ? (
                   <div className="session-meta-row">
                     <Text color="gray">Status</Text>
                     <Badge
@@ -559,7 +580,7 @@ const SessionCalendar = ({
                           <Text as="p" id="cancel-reason-help" color="gray" size="1" mt="1">
                             {role === 'client' ? 'Shared with your trainer.' : 'Shared with the booked client.'} Up to 500 characters.
                           </Text>
-                          {!user.cancellationKey && (
+                          {!isDemo && !user.cancellationKey && (
                             <TextField.Root mt="3" name="password" type="password" required autoComplete="current-password"
                               aria-label="Current password" placeholder="Enter your password to confirm" />
                           )}

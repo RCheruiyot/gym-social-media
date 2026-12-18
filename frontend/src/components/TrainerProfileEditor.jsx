@@ -1,11 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Button, Card, Heading, Text, TextField } from '@radix-ui/themes';
 import { useRole } from '../auth/RoleContext';
-import { fetchTrainers, saveTrainerProfile } from '../api/trainers';
 import TrainerProfileFields, { readTrainerProfile } from './TrainerProfileFields';
 
 const TrainerProfileEditor = () => {
-  const { userId } = useRole();
+  const { userId, api, isDemo } = useRole();
   const [profile, setProfile] = useState(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -13,14 +12,14 @@ const TrainerProfileEditor = () => {
 
   useEffect(() => {
     let active = true;
-    fetchTrainers(userId).then(([trainer]) => {
+    api.fetchTrainers(userId).then(([trainer]) => {
       if (!trainer) throw new Error();
       if (active) setProfile(trainer);
     }).catch(() => {
       if (active) setError('Couldn’t load your profile. Refresh the page to try again.');
     });
     return () => { active = false; };
-  }, [userId]);
+  }, [api, userId]);
 
   const save = async (event) => {
     event.preventDefault();
@@ -29,11 +28,11 @@ const TrainerProfileEditor = () => {
     setSaved(false);
     setError('');
     try {
-      const password = form.elements.password.value;
+      const password = form.elements.password?.value;
       const updated = await readTrainerProfile(form, profile.photo);
-      await saveTrainerProfile(userId, updated, password);
+      await api.saveTrainerProfile(userId, updated, password);
       setProfile({ ...updated, specialties: updated.specialties.split(',') });
-      form.elements.password.value = '';
+      if (form.elements.password) form.elements.password.value = '';
       form.elements.photo.value = '';
       if (form.elements.removePhoto) form.elements.removePhoto.checked = false;
       setSaved(true);
@@ -51,8 +50,10 @@ const TrainerProfileEditor = () => {
         <form onSubmit={save} onChange={() => setSaved(false)}>
           <fieldset className="stack-form profile-fields" disabled={saving}>
             <TrainerProfileFields profile={profile} />
-            <TextField.Root required type="password" name="password" autoComplete="current-password"
-              aria-label="Current password" placeholder="Confirm your current password to save" />
+            {!isDemo && (
+              <TextField.Root required type="password" name="password" autoComplete="current-password"
+                aria-label="Current password" placeholder="Confirm your current password to save" />
+            )}
             <Button type="submit" loading={saving}>Save profile</Button>
           </fieldset>
         </form>

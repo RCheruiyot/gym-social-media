@@ -35,7 +35,7 @@ const PasswordField = ({ value, onChange, minLength }) => {
 
 const SignupPage = ({ mode: authMode }) => {
   const navigate = useNavigate();
-  const { role, signup, login } = useRole();
+  const { role, signup, login, startDemo } = useRole();
   const [signupChoice, setSignupChoice] = useState('client');
   const [clientName, setClientName] = useState('');
   const [clientEmail, setClientEmail] = useState('');
@@ -209,6 +209,9 @@ const SignupPage = ({ mode: authMode }) => {
           <PasswordField value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)} />
           <Button type="submit" disabled={isSubmitting}>
             {isSubmitting ? 'Logging In...' : 'Log In'}
+          </Button>
+          <Button type="button" variant="outline" disabled={isSubmitting} onClick={startDemo}>
+            Try demo
           </Button>
         </form>
       )}

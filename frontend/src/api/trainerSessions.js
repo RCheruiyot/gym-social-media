@@ -1,6 +1,5 @@
 import { scheduleError } from './scheduleConflicts';
-
-const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || 'http://localhost:5000';
+import { API_BASE_URL } from './baseUrl';
 
 const toIsoStringFromUnix = (value) => new Date(Number(value) * 1000).toISOString();
 
@@ -26,6 +25,7 @@ export const normalizeTrainerSession = (session) => ({
   coachLabel: 'Trainer',
   coachName: session.trainerName || `Trainer #${session.trainerId}`,
   location: session.location || '',
+  equipment: session.equipment || '',
   cancellationReason: session.cancellationReason,
   status: session.status === 'cancelled' ? 'Cancelled' : 'Confirmed',
 });
@@ -41,6 +41,7 @@ export const normalizeAvailableTrainerSession = (session) => ({
   coachLabel: 'Trainer',
   coachName: session.trainerName || `Trainer #${session.trainerId}`,
   location: session.location || '',
+  equipment: session.equipment || '',
   status: 'Available',
 });
 
@@ -56,6 +57,7 @@ export const normalizeClientSession = (session) => ({
   coachLabel: 'Trainer',
   coachName: session.trainerName || `Trainer #${session.trainerId}`,
   location: session.location || '',
+  equipment: session.equipment || '',
   cancellationReason: session.cancellationReason,
   status: session.status === 'cancelled' ? 'Cancelled' : 'Confirmed',
 });
@@ -106,6 +108,7 @@ export const createTrainerSession = async ({
   title = 'Availability Hold',
   description = '',
   location = '',
+  equipment = '',
 }) => {
   const response = await fetch(`${API_BASE_URL}/api/trainer-sessions`, {
     method: 'POST',
@@ -119,6 +122,7 @@ export const createTrainerSession = async ({
       title,
       description,
       location,
+      equipment,
       status: 'active',
     }),
   });
@@ -139,6 +143,7 @@ export const updateTrainerSession = async ({
   title = 'Availability Hold',
   description = '',
   location = '',
+  equipment = '',
   status = 'active',
 }) => {
   const response = await fetch(`${API_BASE_URL}/api/trainer-sessions/${sessionId}`, {
@@ -153,6 +158,7 @@ export const updateTrainerSession = async ({
       title,
       description,
       location,
+      equipment,
       status,
     }),
   });
@@ -193,6 +199,8 @@ export const createClientSessionBooking = async ({ sessionId, clientId, slot }) 
       clientId: requireId(clientId, 'clientId'),
       ...(slot && {
         trainerId: slot.trainerId,
+        location: slot.location,
+        equipment: slot.equipment,
         startTime: toUnixSeconds(slot.start),
         endTime: toUnixSeconds(slot.end),
       }),

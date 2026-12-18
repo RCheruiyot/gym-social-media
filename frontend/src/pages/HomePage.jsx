@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
+import { API_BASE_URL } from '../api/baseUrl';
 
 const HomePage = () => {
-  const apiBaseUrl = process.env.REACT_APP_API_BASE_URL || 'http://localhost:5000';
   const [posts, setPosts] = useState([]);
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
@@ -11,7 +11,7 @@ const HomePage = () => {
 
   const fetchPosts = async () => {
     try {
-      const response = await fetch(`${apiBaseUrl}/api/posts`);
+      const response = await fetch(`${API_BASE_URL}/api/posts`);
       if (!response.ok) {
         throw new Error('Failed to fetch posts');
       }
@@ -35,7 +35,7 @@ const HomePage = () => {
     event.preventDefault();
 
     try {
-      const response = await fetch(`${apiBaseUrl}/api/posts`, {
+      const response = await fetch(`${API_BASE_URL}/api/posts`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title, content, authorName })

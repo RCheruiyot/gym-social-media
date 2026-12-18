@@ -1,9 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { CalendarIcon, HeartFilledIcon, HeartIcon, MagnifyingGlassIcon } from '@radix-ui/react-icons';
 import { Badge, Button, Card, Flex, Heading, IconButton, Select, Skeleton, Text, TextField } from '@radix-ui/themes';
-import { fetchTrainers } from '../api/trainers';
 import { findConflict } from '../api/scheduleConflicts';
-import { fetchAvailableTrainerSessions, fetchClientSessions } from '../api/trainerSessions';
 import { useRole } from '../auth/RoleContext';
 import { trainingFormats } from '../components/TrainerProfileFields';
 import TrainerProfile, { sessionDate, TrainerIdentity, TrainerPrice, TrainerTags } from '../components/TrainerProfile';
@@ -19,15 +17,6 @@ const filters = {
   availability: { label: 'Availability', options: [['1', 'Next 24 hours'], ['7', 'Next 7 days'], ['30', 'Next 30 days'], ['any', 'Any opening']] },
   sort: { label: 'Sort by', options: [['name', 'Name A–Z'], ['price', 'Lowest price'], ['rating', 'Highest rated'], ['next', 'Earliest opening']] },
 };
-
-function readFavorites(key) {
-  try {
-    const saved = JSON.parse(localStorage.getItem(key));
-    return Array.isArray(saved) ? saved : [];
-  } catch {
-    return [];
-  }
-}
 
 function matches(trainer, criteria, favorites, now) {
   const search = [trainer.name, trainer.bio, trainer.certifications, ...trainer.specialties].join(' ').toLowerCase();
@@ -52,9 +41,8 @@ const compare = {
 };
 
 const FindTrainerPage = () => {
-  const { userId } = useRole();
-  const storageKey = `fitmarket_favorites_${userId}`;
-  const [favorites, setFavorites] = useState(() => readFavorites(storageKey));
+  const { userId, api } = useRole();
+  const [favorites, setFavorites] = useState(() => api.readFavorites(userId));
   const [storageError, setStorageError] = useState(false);
   const [criteria, setCriteria] = useState(defaults);
   const [profiles, setProfiles] = useState([]);
@@ -73,7 +61,7 @@ const FindTrainerPage = () => {
   useEffect(() => {
     let active = true;
     setStatus('loading');
-    Promise.all([fetchTrainers(), fetchAvailableTrainerSessions(), fetchClientSessions(userId).catch(() => [])])
+    Promise.all([api.fetchTrainers(), api.fetchAvailableTrainerSessions(), api.fetchClientSessions(userId).catch(() => [])])
       .then(([trainers, sessions, currentBookings]) => {
         if (!active) return;
         setProfiles(trainers);
@@ -86,13 +74,13 @@ const FindTrainerPage = () => {
         if (active) setStatus('error');
       });
     return () => { active = false; };
-  }, [reload, userId]);
+  }, [api, reload, userId]);
 
   const toggleFavorite = (id) => {
     const updated = favorites.includes(id) ? favorites.filter((item) => item !== id) : [...favorites, id];
     setFavorites(updated);
     try {
-      localStorage.setItem(storageKey, JSON.stringify(updated));
+      api.saveFavorites(userId, updated);
       setStorageError(false);
     } catch {
       setStorageError(true);

@@ -1,14 +1,14 @@
 {
   "files": {
-    "main.css": "/static/css/main.a28a7008.css",
-    "main.js": "/static/js/main.0ee18e63.js",
+    "main.css": "/static/css/main.6deeac46.css",
+    "main.js": "/static/js/main.d0e95c59.js",
     "static/media/fitmarket-training.webp": "/static/media/fitmarket-training.6eac5b26fb0f53f1ca57.webp",
     "index.html": "/index.html",
-    "main.a28a7008.css.map": "/static/css/main.a28a7008.css.map",
-    "main.0ee18e63.js.map": "/static/js/main.0ee18e63.js.map"
+    "main.6deeac46.css.map": "/static/css/main.6deeac46.css.map",
+    "main.d0e95c59.js.map": "/static/js/main.d0e95c59.js.map"
   },
   "entrypoints": [
-    "static/css/main.a28a7008.css",
-    "static/js/main.0ee18e63.js"
+    "static/css/main.6deeac46.css",
+    "static/js/main.d0e95c59.js"
   ]
 }

@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { CalendarIcon, CheckCircledIcon, Cross1Icon, StarFilledIcon } from '@radix-ui/react-icons';
 import { Avatar, Badge, Button, Dialog, Flex, Heading, IconButton, RadioGroup, Text } from '@radix-ui/themes';
 import { Link } from 'react-router-dom';
-import { createClientSessionBooking, fetchAvailableTrainerSessions } from '../api/trainerSessions';
 import { conflictTime } from '../api/scheduleConflicts';
 import { useRole } from '../auth/RoleContext';
 
@@ -52,7 +51,7 @@ export const TrainerPrice = ({ price }) => price == null ? (
 );
 
 const TrainerProfile = ({ trainer, onClose, onAvailabilityChange, onBooked }) => {
-  const { userId } = useRole();
+  const { userId, api } = useRole();
   const [selectedId, setSelectedId] = useState('');
   const [saving, setSaving] = useState(false);
   const [booked, setBooked] = useState(null);
@@ -64,7 +63,7 @@ const TrainerProfile = ({ trainer, onClose, onAvailabilityChange, onBooked }) =>
     setSaving(true);
     setError('');
     try {
-      const booking = await createClientSessionBooking({ sessionId: selected.sessionId, clientId: userId, slot: selected });
+      const booking = await api.createClientSessionBooking({ sessionId: selected.sessionId, clientId: userId, slot: selected });
       setBooked(booking);
       onBooked(booking);
       onAvailabilityChange(trainer.id, trainer.slots.filter((slot) => slot.id !== selected.id));
@@ -76,7 +75,7 @@ const TrainerProfile = ({ trainer, onClose, onAvailabilityChange, onBooked }) =>
         return;
       }
       try {
-        const fresh = await fetchAvailableTrainerSessions(trainer.id);
+        const fresh = await api.fetchAvailableTrainerSessions(trainer.id);
         onAvailabilityChange(trainer.id, fresh);
         if (fresh.some((slot) => slot.id === selected.id && slot.start === selected.start && slot.end === selected.end)) {
           setError('Couldn’t book this session. Please try again.');
@@ -133,6 +132,7 @@ const TrainerProfile = ({ trainer, onClose, onAvailabilityChange, onBooked }) =>
                     <RadioGroup.Item value={slot.id} key={slot.id} disabled={Boolean(slot.conflict)}>
                       <Text weight="medium">{sessionDate(slot)} · {Math.round((Date.parse(slot.end) - Date.parse(slot.start)) / 60000)} min</Text>
                       <Text as="span" className="slot-details" color="gray">{slot.title}{slot.location && ` · ${slot.location}`}</Text>
+                      {slot.equipment && <Text as="span" className="slot-details" color="gray">Equipment · {slot.equipment}</Text>}
                       {slot.conflict && (
                         <Text as="span" className="slot-details" color="red">
                           Conflicts with your booking · {conflictTime(slot.conflict)}

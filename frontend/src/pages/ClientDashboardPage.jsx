@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BarChartIcon, CalendarIcon, ChevronRightIcon, ClipboardIcon, ClockIcon } from '@radix-ui/react-icons';
 import { Button, Card, Flex, Heading, Tabs, Text } from '@radix-ui/themes';
-import { fetchClientSessions } from '../api/trainerSessions';
 import { useRole } from '../auth/RoleContext';
 import DashboardCalendarPanel from '../components/DashboardCalendarPanel';
 
@@ -28,7 +27,7 @@ const SessionList = ({ sessions, emptyMessage }) => (
 );
 
 const ClientDashboardPage = () => {
-  const { userId } = useRole();
+  const { userId, api } = useRole();
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -44,7 +43,7 @@ const ClientDashboardPage = () => {
     let active = true;
     setLoading(true);
     setFailed(false);
-    fetchClientSessions(userId)
+    api.fetchClientSessions(userId)
       .then((rows) => {
         if (active) setBookings(rows.filter((row) => row.status !== 'Cancelled'));
       })
@@ -55,7 +54,7 @@ const ClientDashboardPage = () => {
         if (active) setLoading(false);
       });
     return () => { active = false; };
-  }, [userId, revision]);
+  }, [api, userId, revision]);
 
   const refreshBookings = () => setRevision((current) => current + 1);
   const upcoming = bookings.filter((session) => Date.parse(session.end) > now)

@@ -59,6 +59,54 @@ try {
   $replacement = $create(1, 7200, 9000);
   $book($replacement, 3);
   $book($second, 3);
+
+  // Simulate an existing installation and verify the automatic upgrade preserves slots.
+  $db->exec('ALTER TABLE trainer_sessions DROP COLUMN equipment');
+  $reserve = fn(int $trainer, int $start, string $room, string $items = '') =>
+    $api->createTrainerSession($db, $slot($trainer, $start, $start + 3600) + [
+      'location' => $room, 'equipment' => $items,
+    ]);
+  $start = $base + 14400;
+  $end = $start + 3600;
+  $a = $reserve(5, 14400, '  East   Studio ', 'Rack 1, Bike 2');
+  $b = $reserve(6, 14400, 'West Studio', 'Rack 2');
+  expectConflict(fn() => $reserve(7, 15000, 'east studio'), $start, $end);
+  expectConflict(fn() => $reserve(7, 15000, 'South Studio', 'Bike 1, RACK   1'), $start, $end);
+  // Metadata-only edits must check changed resources, and must never conflict with themselves.
+  $edit = fn(array $fields) => $api->updateTrainerSession($db, $b['id'], $slot(6, 14400, 18000) + $fields);
+  expectConflict(fn() => $edit(['location' => 'East Studio']), $start, $end);
+  expectConflict(fn() => $edit(['equipment' => 'Bike 2']), $start, $end);
+  $saved = $edit(['description' => 'New description']);
+  if ($saved['location'] !== 'West Studio' || $saved['equipment'] !== 'Rack 2') {
+    throw new RuntimeException('Editing details lost the resource assignments');
+  }
+  $edit(['location' => 'South Studio', 'equipment' => 'Bench 3']);
+  $reserve(18, 14400, 'West Studio', 'Rack 2');
+  expectConflict(fn() => $reserve(19, 14400, 'South Studio'), $start, $end);
+  expectConflict(fn() => $reserve(19, 14400, 'North Studio', 'bench 3'), $start, $end);
+  $laterSlot = $reserve(8, 18000, 'East Studio', 'Rack 1');
+  expectConflict(fn() => $api->updateTrainerSession($db, $laterSlot['id'], $slot(8, 17999, 21600)), $start, $end);
+  expectConflict(fn() => $api->updateTrainerSession($db, $a['id'], $slot(5, 14400, 18001)), $end, $end + 3600);
+  $reserve(9, 14400, 'Video call');
+  $reserve(10, 14400, ' video CALL ');
+  $reserve(11, 14400, '');
+  $reserve(12, 14400, '');
+  $reservation = $book($a['id'], 13);
+  if ($api->getClientSessions($db, 13)[0]['equipment'] !== 'Rack 1, Bike 2') {
+    throw new RuntimeException('Missing equipment in the client schedule');
+  }
+  $api->cancelClientBooking($db, $reservation, 13);
+  expectConflict(fn() => $reserve(7, 14400, 'East Studio'), $start, $end);
+  $api->cancelTrainerSession($db, $a['id'], 5);
+  $reserve(7, 14400, 'East Studio', 'Rack 1, Bike 2');
+
+  // Legacy overlapping openings must not turn into two bookings for one room.
+  $db->exec("INSERT INTO trainer_sessions (trainer_id, location, start_time, end_time)
+             VALUES (14, 'Legacy', $start, $end), (15, 'legacy', $start, $end)");
+  $legacyA = $api->getTrainerSessions($db, 14)[0];
+  $legacyB = $api->getTrainerSessions($db, 15)[0];
+  $book($legacyA['id'], 16);
+  expectConflict(fn() => $book($legacyB['id'], 17), $start, $end);
   echo "Scheduling conflict tests passed.\n";
 } finally {
   $db->exec("DROP SCHEMA $schema CASCADE");

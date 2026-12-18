@@ -19,16 +19,21 @@ const features = {
   ],
 };
 
-const LandingPage = () => (
+const LandingPage = ({ startDemo }) => (
   <div className="landing-shell">
-    <Flex asChild align="center" justify="between" gap="4" className="landing-topbar">
+    <Flex asChild align="center" justify="between" gap="2" className="landing-topbar">
       <header>
-        <Text asChild size="6" weight="bold">
+        <Text asChild size={{ initial: '5', xs: '6' }} weight="bold">
           <Link className="brand-link" to="/">FitMarket</Link>
         </Text>
-        <Button asChild variant="soft">
-          <Link to="/login">Log in <ArrowRightIcon aria-hidden="true" /></Link>
-        </Button>
+        <Flex align="center" gap="2">
+          <Button asChild variant="soft">
+            <Link to="/login">Log in</Link>
+          </Button>
+          <Button onClick={startDemo}>
+            Try demo <ArrowRightIcon aria-hidden="true" />
+          </Button>
+        </Flex>
       </header>
     </Flex>
 

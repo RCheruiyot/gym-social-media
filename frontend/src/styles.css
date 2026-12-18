@@ -12,6 +12,12 @@
   margin-bottom: 24px;
 }
 
+.demo-banner {
+  padding: var(--space-3) var(--space-4);
+  background: var(--accent-3);
+  border-radius: var(--radius-4);
+}
+
 .app-brand {
   min-width: 0;
 }
@@ -187,6 +193,7 @@
 }
 
 .session-meta-row {
+  overflow-wrap: anywhere;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -397,6 +404,16 @@
 
   .landing-hero {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 375px) {
+  .landing-topbar .rt-Button {
+    padding-inline: var(--space-2);
+  }
+
+  .landing-topbar button svg {
+    display: none;
   }
 }
 

@@ -16,18 +16,20 @@ final class ScheduleConflict extends RuntimeException
 final class SchedulingClass
 {
   // Docker only runs init.sql on new volumes. Upgrade older booking tables on first use.
-  private function ensureCancellationColumns(PDO $pdo): void
+  private function ensureSchedulingColumns(PDO $pdo): void
   {
     $columns = $pdo->query("SELECT COUNT(*) FROM information_schema.columns
       WHERE table_schema = current_schema() AND (
         (table_name = 'client_sessions' AND column_name IN ('cancelled_at', 'cancellation_reason')) OR
-        (table_name = 'trainer_sessions' AND column_name = 'cancellation_reason')
+        (table_name = 'trainer_sessions' AND column_name IN ('cancellation_reason', 'equipment'))
       )");
-    if ((int)$columns->fetchColumn() !== 3) {
-      $pdo->exec('ALTER TABLE client_sessions
+    if ((int)$columns->fetchColumn() !== 4) {
+      $pdo->exec("ALTER TABLE client_sessions
                     ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMPTZ,
                     ADD COLUMN IF NOT EXISTS cancellation_reason VARCHAR(500);
-                  ALTER TABLE trainer_sessions ADD COLUMN IF NOT EXISTS cancellation_reason VARCHAR(500)');
+                  ALTER TABLE trainer_sessions
+                    ADD COLUMN IF NOT EXISTS cancellation_reason VARCHAR(500),
+                    ADD COLUMN IF NOT EXISTS equipment TEXT NOT NULL DEFAULT ''");
     }
   }
 
@@ -42,9 +44,9 @@ final class SchedulingClass
 
   public function getAvailableTrainerSessions(PDO $pdo, ?int $trainerId = null): array
   {
-    $this->ensureCancellationColumns($pdo);
+    $this->ensureSchedulingColumns($pdo);
     $sql = 'SELECT ts.id AS "sessionId", ts.start_time AS "startTime", ts.end_time AS "endTime",
-                   ts.trainer_id AS "trainerId", trainer.username AS "trainerName", ts.title, ts.description, ts.location, ts.status,
+                   ts.trainer_id AS "trainerId", trainer.username AS "trainerName", ts.title, ts.description, ts.location, ts.equipment, ts.status,
                    ts.created_at AS "createdAt"
             FROM trainer_sessions ts
             LEFT JOIN users trainer ON trainer.id = ts.trainer_id
@@ -68,12 +70,10 @@ final class SchedulingClass
   public function getTrainerSessions(PDO $pdo, ?int $trainerId = null, bool $includeReasons = false): array
   {
     $private = $includeReasons && $trainerId !== null;
-    if ($private) {
-      $this->ensureCancellationColumns($pdo);
-    }
+    $this->ensureSchedulingColumns($pdo);
     $reasonField = $private ? ', cancellation_reason AS "cancellationReason"' : '';
     $sql = 'SELECT id, start_time AS "startTime", end_time AS "endTime", trainer_id AS "trainerId",
-                   title, description, location, status, created_at AS "createdAt"' . $reasonField . '
+                   title, description, location, equipment, status, created_at AS "createdAt"' . $reasonField . '
             FROM trainer_sessions';
     if ($trainerId !== null) {
       $sql .= ' WHERE trainer_id = :trainer_id';
@@ -102,7 +102,7 @@ final class SchedulingClass
     return $sessions;
   }
 
-  // Lock order for writes: target slot (when present), trainer, then client.
+  // Lock order for writes: target slot (when present), trainer, client, then resources.
   // The transaction locks also cover empty schedules and concurrent writes to different slots.
   private function checkTrainerTime(PDO $pdo, int $trainerId, int $start, int $end, int $excludeId = 0, bool $booking = false): void
   {
@@ -145,6 +145,68 @@ final class SchedulingClass
     }
   }
 
+  private function cleanResourceName(string $name): string
+  {
+    return trim(preg_replace('/\s+/u', ' ', $name));
+  }
+
+  private function equipmentNames(string $equipment): array
+  {
+    $names = [];
+    foreach (explode(',', $equipment) as $item) {
+      $name = $this->cleanResourceName($item);
+      if ($name !== '') {
+        $names['equipment:' . mb_strtolower($name)] = $name;
+      }
+    }
+    return $names;
+  }
+
+  // Only physical locations reserve a room. Equipment units are shared across rooms.
+  private function resources(string $location, string $equipment): array
+  {
+    $room = $this->cleanResourceName($location);
+    $key = mb_strtolower($room);
+    $virtual = preg_match('~^(?:https?://|(?:virtual|online|remote|video call|zoom|google meet|microsoft teams)\b)~u', $key);
+    $rooms = $key === '' || $virtual ? [] : ['room:' . $key => $room];
+    return $rooms + $this->equipmentNames($equipment);
+  }
+
+  private function checkResources(PDO $pdo, array $resources, int $start, int $end, int $excludeId, bool $booking = false): void
+  {
+    if (!$resources) {
+      return;
+    }
+
+    // Acquire all resource locks in the same order, even for reversed equipment lists.
+    // Check the full names in a separate statement after any waiting transaction commits.
+    $locks = $pdo->prepare(
+      'SELECT pg_advisory_xact_lock(3, lock_id)
+       FROM (SELECT DISTINCT hashtext(value) AS lock_id
+             FROM json_array_elements_text(CAST(:keys AS json)) ORDER BY lock_id) AS locks'
+    );
+    $locks->execute([':keys' => json_encode(array_keys($resources), JSON_THROW_ON_ERROR)]);
+
+    // For overlapping openings created before resource checks, only one may be booked.
+    $booked = $booking ? ' AND EXISTS (
+      SELECT 1 FROM client_sessions cs WHERE cs.session_id = ts.id AND cs.cancelled_at IS NULL
+    )' : '';
+    $stmt = $pdo->prepare(
+      "SELECT location, equipment, start_time, end_time FROM trainer_sessions ts
+       WHERE status = 'active' AND id <> :exclude AND start_time < :end AND end_time > :start
+         AND (location <> '' OR equipment <> '') $booked
+       ORDER BY start_time, id"
+    );
+    $stmt->execute([':exclude' => $excludeId, ':start' => $start, ':end' => $end]);
+    while ($row = $stmt->fetch()) {
+      $shared = array_intersect_key($resources, $this->resources($row['location'], $row['equipment']));
+      if ($shared) {
+        $type = str_starts_with(array_key_first($shared), 'room:') ? 'Location' : 'Equipment';
+        throw new ScheduleConflict($type . ' “' . reset($shared) . '” is already reserved.', $row);
+      }
+    }
+  }
+
   public function createTrainerSession(PDO $pdo, array $body): array
   {
     return $this->saveTrainerSession($pdo, null, $body);
@@ -170,27 +232,29 @@ final class SchedulingClass
     if ($end <= $start) {
       throw new InvalidArgumentException('endTime must be greater than startTime');
     }
-    if ($sessionId !== null) {
-      $this->ensureCancellationColumns($pdo);
+    if (!is_string($body['location'] ?? '') || !is_string($body['equipment'] ?? '')) {
+      throw new InvalidArgumentException('Enter the location and equipment as text.');
     }
+    $this->ensureSchedulingColumns($pdo);
 
     $pdo->beginTransaction();
     try {
       $params = [
         ':start' => $start, ':end' => $end, ':trainer' => $trainerId, ':title' => $title,
         ':description' => trim((string)($body['description'] ?? '')),
-        ':location' => trim((string)($body['location'] ?? '')),
       ];
+      $current = null;
+      $timeChanged = false;
       if ($sessionId === null) {
         $params[':status'] = ($body['status'] ?? '') === 'cancelled' ? 'cancelled' : 'active';
         if ($params[':status'] === 'active') {
           $this->checkTrainerTime($pdo, $trainerId, $start, $end);
         }
-        $sql = 'INSERT INTO trainer_sessions (start_time, end_time, trainer_id, title, description, location, status)
-                VALUES (:start, :end, :trainer, :title, :description, :location, :status)';
+        $sql = 'INSERT INTO trainer_sessions (start_time, end_time, trainer_id, title, description, location, equipment, status)
+                VALUES (:start, :end, :trainer, :title, :description, :location, :equipment, :status)';
       } else {
         $target = $pdo->prepare(
-          "SELECT start_time, end_time FROM trainer_sessions
+          "SELECT start_time, end_time, location, equipment FROM trainer_sessions
            WHERE id = :id AND trainer_id = :trainer AND status = 'active' FOR UPDATE"
         );
         $target->execute([':id' => $sessionId, ':trainer' => $trainerId]);
@@ -198,7 +262,8 @@ final class SchedulingClass
         if (!$current) {
           throw new InvalidArgumentException('This session is no longer available to edit.');
         }
-        if ($start !== (int)$current['start_time'] || $end !== (int)$current['end_time']) {
+        $timeChanged = $start !== (int)$current['start_time'] || $end !== (int)$current['end_time'];
+        if ($timeChanged) {
           $this->checkTrainerTime($pdo, $trainerId, $start, $end, $sessionId);
           $booking = $pdo->prepare('SELECT client_id FROM client_sessions WHERE session_id = :id AND cancelled_at IS NULL');
           $booking->execute([':id' => $sessionId]);
@@ -209,11 +274,23 @@ final class SchedulingClass
         }
         $params[':id'] = $sessionId;
         $sql = 'UPDATE trainer_sessions SET start_time = :start, end_time = :end,
-                  title = :title, description = :description, location = :location
+                  title = :title, description = :description, location = :location, equipment = :equipment
                 WHERE id = :id AND trainer_id = :trainer';
       }
+      // Older clients may omit equipment or location when moving a slot.
+      $location = $this->cleanResourceName($body['location'] ?? $current['location'] ?? '');
+      $equipment = implode(', ', $this->equipmentNames($body['equipment'] ?? $current['equipment'] ?? ''));
+      if (mb_strlen($equipment) > 500) {
+        throw new InvalidArgumentException('Use up to 500 characters for equipment, including a space after each comma.');
+      }
+      $params[':location'] = $location;
+      $params[':equipment'] = $equipment;
+      if (($params[':status'] ?? 'active') === 'active' &&
+          (!$current || $timeChanged || $current['location'] !== $location || $current['equipment'] !== $equipment)) {
+        $this->checkResources($pdo, $this->resources($location, $equipment), $start, $end, $sessionId ?? 0);
+      }
       $stmt = $pdo->prepare($sql . ' RETURNING id, start_time AS "startTime", end_time AS "endTime",
-        trainer_id AS "trainerId", title, description, location, status, created_at AS "createdAt"');
+        trainer_id AS "trainerId", title, description, location, equipment, status, created_at AS "createdAt"');
       $stmt->execute($params);
       $row = $stmt->fetch();
       $pdo->commit();
@@ -232,7 +309,7 @@ final class SchedulingClass
       throw new InvalidArgumentException('sessionId is required');
     }
 
-    $this->ensureCancellationColumns($pdo);
+    $this->ensureSchedulingColumns($pdo);
     $stmt = $pdo->prepare(
       <<<'SQL'
       UPDATE trainer_sessions
@@ -240,7 +317,7 @@ final class SchedulingClass
           status = 'cancelled'
       WHERE id = :session_id AND trainer_id = :trainer_id AND start_time > :now
       RETURNING id, start_time AS "startTime", end_time AS "endTime", trainer_id AS "trainerId",
-                title, description, location, status, created_at AS "createdAt", cancellation_reason AS "cancellationReason"
+                title, description, location, equipment, status, created_at AS "createdAt", cancellation_reason AS "cancellationReason"
       SQL
     );
     $stmt->execute([
@@ -260,7 +337,7 @@ final class SchedulingClass
 
   public function cancelClientBooking(PDO $pdo, int $bookingId, int $clientId, mixed $reason = ''): array
   {
-    $this->ensureCancellationColumns($pdo);
+    $this->ensureSchedulingColumns($pdo);
     // Lock the slot before updating its booking, matching the order used when reserving it.
     $stmt = $pdo->prepare(
       <<<'SQL'
@@ -293,12 +370,12 @@ final class SchedulingClass
 
   public function getClientSessions(PDO $pdo, int $clientId, bool $includeReasons = false): array
   {
-    $this->ensureCancellationColumns($pdo);
+    $this->ensureSchedulingColumns($pdo);
     $reasonField = $includeReasons ? ', ts.cancellation_reason AS "cancellationReason"' : '';
     $stmt = $pdo->prepare(
       'SELECT cs.id AS "bookingId", cs.session_id AS "sessionId", cs.client_id AS "clientId",
               ts.start_time AS "startTime", ts.end_time AS "endTime", ts.trainer_id AS "trainerId",
-              trainer.username AS "trainerName", ts.title, ts.description, ts.location, ts.status,
+              trainer.username AS "trainerName", ts.title, ts.description, ts.location, ts.equipment, ts.status,
               cs.created_at AS "createdAt"' . $reasonField . '
        FROM client_sessions cs
        INNER JOIN trainer_sessions ts ON ts.id = cs.session_id
@@ -313,7 +390,7 @@ final class SchedulingClass
 
   public function createClientSessionBooking(PDO $pdo, array $body): array
   {
-    $this->ensureCancellationColumns($pdo);
+    $this->ensureSchedulingColumns($pdo);
     $sessionId = isset($body['sessionId']) ? (int)$body['sessionId'] : 0;
     $clientId = isset($body['clientId']) ? (int)$body['clientId'] : 0;
 
@@ -326,7 +403,7 @@ final class SchedulingClass
     try {
       $sessionStmt = $pdo->prepare(
         'SELECT id, start_time AS "startTime", end_time AS "endTime", trainer_id AS "trainerId"
-                , title, description, location, status
+                , title, description, location, equipment, status
          FROM trainer_sessions
          WHERE id = :session_id
          FOR UPDATE'
@@ -347,6 +424,12 @@ final class SchedulingClass
         }
       }
 
+      foreach (['location', 'equipment'] as $field) {
+        if (isset($body[$field]) && $body[$field] !== $session[$field]) {
+          throw new InvalidArgumentException('The session location or equipment changed. Refresh the schedule and review the details.');
+        }
+      }
+
       $existingStmt = $pdo->prepare(
         'SELECT id FROM client_sessions WHERE session_id = :session_id AND cancelled_at IS NULL FOR UPDATE'
       );
@@ -362,6 +445,8 @@ final class SchedulingClass
       $end = (int)$session['endTime'];
       $this->checkTrainerTime($pdo, (int)$session['trainerId'], $start, $end, $sessionId, true);
       $this->checkClientTime($pdo, $clientId, $start, $end);
+      $resources = $this->resources($session['location'], $session['equipment']);
+      $this->checkResources($pdo, $resources, $start, $end, $sessionId, true);
 
       $insertStmt = $pdo->prepare(
         'INSERT INTO client_sessions (session_id, client_id)

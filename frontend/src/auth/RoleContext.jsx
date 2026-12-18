@@ -1,17 +1,19 @@
 import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import { loginUser, signupUser } from '../api/auth';
+import * as sessions from '../api/trainerSessions';
+import * as trainers from '../api/trainers';
+import { createDemo, restoreDemo } from '../api/demo';
 
+const liveApi = { ...sessions, ...trainers };
 const STORAGE_KEY = 'fitmarket_auth_user';
 
 const RoleContext = createContext(null);
 
 export const RoleProvider = ({ children }) => {
-  const [user, setUser] = useState(() => {
-    const stored = window.localStorage.getItem(STORAGE_KEY);
-    if (!stored) return null;
-
+  const [demo, setDemo] = useState(restoreDemo);
+  const [account, setAccount] = useState(() => {
     try {
-      const parsed = JSON.parse(stored);
+      const parsed = JSON.parse(window.localStorage.getItem(STORAGE_KEY));
       return parsed && (parsed.role === 'client' || parsed.role === 'trainer') ? parsed : null;
     } catch (error) {
       return null;
@@ -20,7 +22,7 @@ export const RoleProvider = ({ children }) => {
 
   const persistUser = useCallback((nextUser) => {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(nextUser));
-    setUser(nextUser);
+    setAccount(nextUser);
   }, []);
 
   const signup = useCallback(async (account) => {
@@ -35,17 +37,32 @@ export const RoleProvider = ({ children }) => {
     return nextUser;
   }, [persistUser]);
 
+  const startDemo = useCallback(() => setDemo(createDemo()), []);
+  const switchDemoRole = useCallback(() => {
+    setDemo(demo.selectRole(demo.user.role === 'client' ? 'trainer' : 'client'));
+  }, [demo]);
+
   const clearRole = useCallback(() => {
+    if (demo) {
+      demo.exit();
+      setDemo(null);
+      return;
+    }
     window.localStorage.removeItem(STORAGE_KEY);
-    setUser(null);
-  }, []);
+    setAccount(null);
+  }, [demo]);
+
+  const user = demo?.user ?? account;
 
   const role = user?.role ?? null;
   const userId = user?.id ? Number(user.id) : null;
 
   const value = useMemo(
-    () => ({ role, user, userId, signup, login, clearRole }),
-    [role, user, userId, signup, login, clearRole],
+    () => ({
+      role, user, userId, signup, login, clearRole,
+      isDemo: Boolean(demo), startDemo, switchDemoRole, api: demo ? demo.api : liveApi,
+    }),
+    [role, user, userId, signup, login, clearRole, demo, startDemo, switchDemoRole],
   );
 
   return <RoleContext.Provider value={value}>{children}</RoleContext.Provider>;

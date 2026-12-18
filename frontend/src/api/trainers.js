@@ -1,4 +1,4 @@
-const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || 'http://localhost:5000';
+import { API_BASE_URL } from './baseUrl';
 
 export const fetchTrainers = async (id) => {
   const response = await fetch(`${API_BASE_URL}/api/trainers${id ? `?id=${id}` : ''}`);
@@ -24,3 +24,16 @@ export const saveTrainerProfile = async (id, profile, password) => {
     throw new Error(body.message || 'Couldn’t save your profile. Please try again.');
   }
 };
+
+export function readFavorites(userId) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(`fitmarket_favorites_${userId}`));
+    return Array.isArray(saved) ? saved : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveFavorites(userId, favorites) {
+  localStorage.setItem(`fitmarket_favorites_${userId}`, JSON.stringify(favorites));
+}
